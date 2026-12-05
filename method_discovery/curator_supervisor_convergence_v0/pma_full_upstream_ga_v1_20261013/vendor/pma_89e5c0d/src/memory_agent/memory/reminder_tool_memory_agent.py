@@ -38,8 +38,9 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own to consider the available material; after its receipt, organize the content '
-    'and make that single call in a new response. '
+    'own. Use it to consider what the available material supports and which differences '
+    'or qualifications would change how the task agent judges the situation if omitted. '
+    'After its receipt, organize the content and make that single call in a new response. '
     'You may also use think whenever further consideration is useful.\n'
 )
 THINK_REMINDER_SYSTEM = REMINDER_TOOL_SYSTEM.replace(
