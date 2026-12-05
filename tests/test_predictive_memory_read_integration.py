@@ -221,6 +221,7 @@ def test_actual_constructor_selects_independent_agent(tmp_path, candidate, expec
         'Path': Path})
     host = construct(tmp_path, research_candidate=candidate)
     assert type(host._memory_agent).__name__ == expected
+    assert getattr(host._memory_agent, '_think_buffer', False) == (candidate == CANDIDATE)
     assert host._memory_agent.memory is host._memory
     assert host._memory_agent.llm is host._memory_llm
 

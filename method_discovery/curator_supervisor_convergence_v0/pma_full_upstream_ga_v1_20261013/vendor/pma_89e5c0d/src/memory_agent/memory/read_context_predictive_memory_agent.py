@@ -307,7 +307,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                            "Continue." if operations else DECISION_RECOVERY_PROMPT)
             prior = self._p1_prior(user_prompt, new_wake=False)
 
-    def _record_p1_response(self, response, *, allowed_tools=None):
+    def _record_p1_response(self, response, *, allowed_tools=None, exclusive_tools=None):
         native = getattr(response, "tool_calls", None) or []
         raw = getattr(response, "content", None) or ""
         parsed, ids = [], set()
@@ -340,9 +340,16 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                            "input": copy.deepcopy(args)} for call_id, name, args in parsed)
         self._active_phase1.append(assistant)
         self._seen_call_ids.update(ids)
+        batch_error = None
+        if exclusive_tools and len(parsed) > 1 and any(
+                name in exclusive_tools for _, name, _ in parsed):
+            batch_error = ('think, send_reminder and memory_add require separate responses, '
+                           'with a fresh think before each write; no calls in this batch were executed')
         operations, results = [], []
         for call_id, name, args in parsed:
             try:
+                if batch_error:
+                    raise ValueError(batch_error)
                 if allowed_tools is not None and name not in allowed_tools:
                     raise ValueError("tool unavailable in this stage; allowed: " + ", ".join(sorted(allowed_tools)))
                 if name == "memory_read":
@@ -359,6 +366,8 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                         memory_id=self.memory.save_knowledge(content), content=content)
                 elif name == "send_reminder" and hasattr(self, "_record_reminder"):
                     operation = self._record_reminder(args)
+                elif name == "think" and getattr(self, "_think_buffer", False):
+                    operation = self._record_thought(args)
                 else:
                     raise ValueError("unsupported tool; available tools: " + ", ".join(
                         tool["function"]["name"] for tool in self.get_tools_schema()))

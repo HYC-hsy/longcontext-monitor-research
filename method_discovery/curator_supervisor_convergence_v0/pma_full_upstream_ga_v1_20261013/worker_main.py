@@ -229,13 +229,13 @@ def install_transport_audit(agent, archive: Path) -> None:
         candidate = agent._memory_agent
         original_record = candidate._record_p1_response
 
-        def audited_record(response):
+        def audited_record(response, **kwargs):
             # Observe actual receipts immediately, including the last add-only
             # wake. Do not add a model call or infer execution from its text.
             start = len(candidate._active_phase1)
             error_type = None
             try:
-                return original_record(response)
+                return original_record(response, **kwargs)
             except BaseException as exc:
                 error_type = type(exc).__name__
                 raise

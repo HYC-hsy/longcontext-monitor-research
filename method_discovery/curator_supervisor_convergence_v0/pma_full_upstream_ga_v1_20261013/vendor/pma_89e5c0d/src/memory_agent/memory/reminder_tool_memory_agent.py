@@ -31,6 +31,30 @@ Please manage task information in the following order:
 2. Predict and save. After making the decision above, you must predict which information from the original task description and the newly observed execution trajectory will still be worth presenting to the task agent to support subsequent work after the task has progressed for another eight turns. Use memory_add to organize the selected information and any necessary context into material that can be revisited later, and save it in the knowledge bank. Even when the task agent can no longer see the original records, it should be able to understand what the information meant at the time and use it to make further judgments.
 """
 
+THINK_TOOL_DESCRIPTION = (
+    'Record a working note for your subsequent reasoning about the available information. '
+    'This tool does not obtain or verify new information, modify the knowledge bank, '
+    'or send content to the task agent. The note remains in your conversation history.'
+)
+THINK_ACTION_PRINCIPLE = (
+    '- Before each call to send_reminder or memory_add, you must first call think on its '
+    'own to consider the available material; after its receipt, organize the content '
+    'and make that single call in a new response. '
+    'You may also use think whenever further consideration is useful.\n'
+)
+THINK_REMINDER_SYSTEM = REMINDER_TOOL_SYSTEM.replace(
+    '## Tools\n\n', '## Tools\n\n- think: ' + THINK_TOOL_DESCRIPTION + '\n', 1
+).replace('## Action Principles\n\n',
+          '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1)
+THINK_TOOL = {
+    'type': 'function', 'function': {
+        'name': 'think', 'description': THINK_TOOL_DESCRIPTION,
+        'parameters': {'type': 'object', 'properties': {
+            'thought': {'type': 'string', 'description': 'Your working note about the available information.'}
+        }, 'required': ['thought'], 'additionalProperties': False},
+    },
+}
+
 REMINDER_TOOL = {
     'type': 'function', 'function': {
         'name': 'send_reminder',
@@ -54,15 +78,37 @@ def is_wake_completion(response):
                    for key in ('finish_reason', 'stop_reason'))
 
 
+class PMAWakeBudgetExhausted(RuntimeError):
+    """The buffered wake reached its explicit model-call budget without finishing."""
+
+
 class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
-    """Prompt-guided order, with every tool available throughout a wake."""
+    """Original reminder loop, optionally requiring think before each write."""
+
+    def __init__(self, *args, think_buffer=False, max_wake_rounds=None, **kwargs):
+        if not isinstance(think_buffer, bool):
+            raise ValueError('think_buffer must be a boolean')
+        if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
+            raise ValueError('max_wake_rounds must be None or an integer of at least 3')
+        self._think_buffer = think_buffer
+        self._max_wake_rounds = max_wake_rounds
+        super().__init__(*args, **kwargs)
 
     def reset_conversation_history(self):
         super().reset_conversation_history()
         self._recorded_reminders = []
 
     def get_tools_schema(self):
-        return super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
+        tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
+        return tools + [copy.deepcopy(THINK_TOOL)] if self._think_buffer else tools
+
+    def _record_thought(self, args):
+        if set(args) != {'thought'}:
+            raise ValueError('think accepts only thought')
+        thought = args['thought']
+        if not isinstance(thought, str) or not thought.strip():
+            raise ValueError('thought must be nonempty text')
+        return MemoryOperation(action='think', content=thought)
 
     def _record_reminder(self, args):
         if set(args) != {'content'}:
@@ -95,14 +141,31 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         prior = self._p1_prior(user_prompt, new_wake=True)
         self._new_trajectory = None
         error_rounds = empty_rounds = 0
+        thought_ready = False
         while True:
-            system = REMINDER_TOOL_SYSTEM
+            if (self._think_buffer and self._max_wake_rounds is not None
+                    and len(self._unified_rounds) >= self._max_wake_rounds):
+                raise PMAWakeBudgetExhausted(
+                    f'think-buffer wake exceeded {self._max_wake_rounds} model calls')
+            allowed = None
+            if self._think_buffer and not thought_ready:
+                allowed = {'memory_read', 'think'}
+            system = THINK_REMINDER_SYSTEM if self._think_buffer else REMINDER_TOOL_SYSTEM
             if self._p1_public_text_missing:
                 system += '\n\n' + PUBLIC_FORECAST_REMINDER
+            tools = self.get_tools_schema()
+            if allowed is not None:
+                tools = [tool for tool in tools if tool['function']['name'] in allowed]
             response = await self.llm.call(prompt=user_prompt, system=system,
-                tools=self.get_tools_schema(), message_history=prior)
-            operations, _ = self._record_p1_response(response)
+                tools=tools, message_history=prior)
+            operations, _ = self._record_p1_response(response, allowed_tools=allowed,
+                exclusive_tools={'think', 'send_reminder', 'memory_add'} if self._think_buffer else None)
             self._phase1_operations.extend(operations)
+            if operations:
+                # A fresh, successful standalone think authorizes one subsequent write.
+                # Reads bring new material; writes and errors require consideration again.
+                thought_ready = (len(operations) == 1 and operations[0].success
+                                 and operations[0].action == 'think')
             raw = getattr(response, 'content', None) or ''
             if any(op.action == 'add' for op in operations):
                 self._p1_public_text_missing = not has_public_text(raw)
@@ -116,6 +179,10 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 'operation_count': len(operations), 'tool_error': failed,
                 'reminders_recorded': len(self._recorded_reminders),
                 'wake_completed': completed})
+            if self._think_buffer:
+                self._unified_rounds[-1].update(
+                    think_buffer=True, thought_ready=thought_ready,
+                    max_wake_rounds=self._max_wake_rounds)
             if completed:
                 return response
             error_rounds = error_rounds + 1 if failed else 0

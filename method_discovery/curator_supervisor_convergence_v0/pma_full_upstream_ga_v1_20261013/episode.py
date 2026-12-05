@@ -112,7 +112,8 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             max_memory_in_prompt=original.max_memory_in_prompt,
             use_bm25_prefilter=original.use_bm25_prefilter,
             keep_thinking=original.keep_thinking,
-            use_structured_tools=original.use_structured_tools)
+            use_structured_tools=original.use_structured_tools,
+            **({'think_buffer': True} if research_candidate == 'pma_predictive_read_context_v1' else {}))
         agent._research_candidate = research_candidate
     elif research_candidate in {"V1", "D1"}:
         from decision_reminder_agent import DecisionReminderAgent

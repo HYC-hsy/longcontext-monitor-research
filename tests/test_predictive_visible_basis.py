@@ -4,6 +4,7 @@ import copy
 import json
 import os
 import time
+from contextvars import ContextVar
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -24,6 +25,7 @@ class AuditError(BaseException):
 
 def install(agent, directory):
     namespace = dict(copy=copy, json=json, os=os, time=time, Path=Path,
+                     asyncio=asyncio, ContextVar=ContextVar,
                      PMAAuditIntegrityError=AuditError)
     namespace['append_private_audit'] = load_definition(
         STAGE / 'worker_main.py', 'append_private_audit', namespace)
