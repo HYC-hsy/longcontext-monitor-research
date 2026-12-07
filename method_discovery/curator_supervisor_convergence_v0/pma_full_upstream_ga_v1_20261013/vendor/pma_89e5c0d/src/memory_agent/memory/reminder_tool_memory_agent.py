@@ -91,11 +91,15 @@ class PMAWakeBudgetExhausted(RuntimeError):
 class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     """Original reminder loop, optionally requiring think before each write."""
 
-    def __init__(self, *args, think_buffer=False, max_wake_rounds=None, **kwargs):
+    def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
+                 max_wake_rounds=None, **kwargs):
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
             raise ValueError('max_wake_rounds must be None or an integer of at least 3')
+        if receipt_only_continuation and not think_buffer:
+            raise ValueError('receipt-only continuation requires think_buffer')
+        self._receipt_only_continuation = receipt_only_continuation
         self._think_buffer = think_buffer
         self._max_wake_rounds = max_wake_rounds
         super().__init__(*args, **kwargs)
@@ -200,6 +204,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             user_prompt = (
                 'Review the tool receipts and correct failed calls if needed. Do not repeat successful calls.'
                 if failed else
-                (THINK_WAKE_CONTINUATION if self._think_buffer else 'Continue.') if operations else
+                (None if self._receipt_only_continuation else
+                 THINK_WAKE_CONTINUATION if self._think_buffer else 'Continue.') if operations else
                 'No valid completion was received. Continue if needed, or finish with ordinary text without tool calls.')
             prior = self._p1_prior(user_prompt, new_wake=False)
