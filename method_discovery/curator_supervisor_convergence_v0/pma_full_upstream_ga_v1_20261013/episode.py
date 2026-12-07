@@ -113,7 +113,8 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             use_bm25_prefilter=original.use_bm25_prefilter,
             keep_thinking=original.keep_thinking,
             use_structured_tools=original.use_structured_tools,
-            **({'think_buffer': True} if research_candidate == 'pma_predictive_read_context_v1' else {}))
+            **({'think_buffer': True, 'receipt_only_continuation': configurable_temperature}
+               if research_candidate == 'pma_predictive_read_context_v1' else {}))
         agent._research_candidate = research_candidate
     elif research_candidate in {"V1", "D1"}:
         from decision_reminder_agent import DecisionReminderAgent
@@ -186,6 +187,15 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
                           max_tokens=memory_profile["max_tokens"],
                           thinking={"type": "adaptive"},
                           timeout=memory_profile["read_timeout"])
+            if prompt is None:
+                if not configurable_temperature or not message_history or message_history[-1].get("role") != "tool":
+                    raise ValueError("receipt-only continuation requires the Claude manager's tool receipt")
+                from harbor.llms.utils import add_anthropic_caching
+                # Pinned Harbor appends a user prompt, then applies kwargs over
+                # its completion payload. Override messages using the same cache
+                # helper on receipt-ended history, not a blank user message.
+                kwargs["messages"] = add_anthropic_caching(message_history, memory_llm._model_name)
+                kwargs["prompt"] = ""  # Harbor requires an argument; not sent.
             if configurable_temperature:
                 # Explicitly retain the configured value in each call/retry.
                 # Do not change drop_params, thinking, or the provider route.
