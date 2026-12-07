@@ -31,6 +31,11 @@ Please manage task information in the following order:
 2. Predict and save. After making the decision above, you must predict which information from the original task description and the newly observed execution trajectory will still be worth presenting to the task agent to support subsequent work after the task has progressed for another eight turns. Use memory_add to organize the selected information and any necessary context into material that can be revisited later, and save it in the knowledge bank. Even when the task agent can no longer see the original records, it should be able to understand what the information meant at the time and use it to make further judgments.
 """
 
+THINK_WAKE_CONTINUATION = (
+    'This is an automatic continuation of the current wake. There is no new task trajectory. '
+    'Complete any remaining information management, then end this wake with ordinary text.'
+)
+
 THINK_TOOL_DESCRIPTION = (
     'Record a working note for your subsequent reasoning about the available information. '
     'This tool does not obtain or verify new information, modify the knowledge bank, '
@@ -194,6 +199,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 raise PMADecisionRecoveryExhausted(f'{empty_rounds} invalid no-tool responses')
             user_prompt = (
                 'Review the tool receipts and correct failed calls if needed. Do not repeat successful calls.'
-                if failed else 'Continue.' if operations else
+                if failed else
+                (THINK_WAKE_CONTINUATION if self._think_buffer else 'Continue.') if operations else
                 'No valid completion was received. Continue if needed, or finish with ordinary text without tool calls.')
             prior = self._p1_prior(user_prompt, new_wake=False)
