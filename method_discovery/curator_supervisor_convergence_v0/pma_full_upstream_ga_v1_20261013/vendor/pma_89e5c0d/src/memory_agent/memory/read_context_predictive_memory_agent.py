@@ -209,11 +209,15 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
         if new_wake:
             self._completed_phase1.extend(self._active_phase1)
             self._active_phase1 = []
-        message = {"role": "user", "content": [{"type": "text", "text": prompt}]}
-        if first:
-            self._task_anchor = message
+        if prompt is None:
+            if new_wake or first:
+                raise ValueError("receipt-only continuation requires an active wake")
         else:
-            self._active_phase1.append(message)
+            message = {"role": "user", "content": [{"type": "text", "text": prompt}]}
+            if first:
+                self._task_anchor = message
+            else:
+                self._active_phase1.append(message)
         before = self._p1_messages()
         protected = ([self._task_anchor] if self._task_anchor is not None else []) + self._active_phase1
         state = trim_observer_history(self._completed_phase1, protected, GAHistoryConfig(),
@@ -232,7 +236,9 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
         })
         # LiteLLM appends this call's prompt itself. All prior visible messages
         # and opaque provider continuation items keep their original ordering.
-        return provider_history(self._phase1_history[:-1])
+        # On a receipt-only continuation there is no current user message to skip.
+        prior = self._phase1_history if prompt is None else self._phase1_history[:-1]
+        return provider_history(prior)
 
     def _p1_messages(self):
         return ([self._task_anchor] if self._task_anchor is not None else []) + \
