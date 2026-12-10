@@ -42,7 +42,7 @@ def append_private_audit(path: Path, row: dict) -> None:
 def install_http_wire_audit(archive: Path, current_call: dict,
                             sidecar: ResponseSidecar | None = None) -> None:
     """Record only safe final HTTP fields; forward the request unchanged."""
-    from manager_request_audit import wire_request
+    from manager_request_audit import wire_request, wire_size
     original_send = httpx.AsyncClient.send
     request_index = 0
     attempts_by_call = {}
@@ -73,6 +73,9 @@ def install_http_wire_audit(archive: Path, current_call: dict,
             body = json.loads(request.content)
             if not isinstance(body, dict):
                 raise ValueError("request body is not an object")
+            row['request_size'] = wire_size(body, len(request.content))
+            if scope is not None and scope['owner_task'] is asyncio.current_task():
+                row['context_budget'] = scope.get('context_budget')
             tools = body.get("tools")
             row.update({
                 "model": body.get("model"),
@@ -210,16 +213,25 @@ def install_transport_audit(agent, archive: Path) -> None:
                         for key, item in value.items()}
             return value
         safe_history = public_history(message_history or [])
+        history_transform = (candidate_agent._history_transforms[-1]
+                             if getattr(candidate_agent, '_history_transforms', None) else None)
+        context_budget = {
+            'history_policy': history_transform.get('policy') if history_transform else None,
+            'protected_over_history_budget': history_transform.get('protected_over_budget')
+                if history_transform else None,
+            'declared_model_context_tokens': getattr(agent._memory_llm, 'context_window_tokens', None),
+            'max_output_tokens': getattr(agent._memory_llm, 'output_limit_tokens', None),
+            'model_limit_basis': 'profile_declaration_not_provider_verification'}
         append_private_audit(archive / "memory_payload.jsonl", {
             "phase": phase, "prompt": prompt, "system": system,
             "tools": tools, "message_history": safe_history,
-            "history_transform": (candidate_agent._history_transforms[-1]
-                                  if getattr(candidate_agent, "_history_transforms", None) else None),
+            "history_transform": history_transform, "context_budget": context_budget,
             "started_epoch": started,
             "cycle_step": getattr(candidate_agent, '_step', None), "call_sequence": calls})
         capture_token = current_call['capture_context'].set({
             'owner_task': asyncio.current_task(), 'call_sequence': calls,
             'wake': current_call['wake'],
+            'context_budget': context_budget,
             'expected_request': expected_request(system, message_history, prompt, tools)
                 if getattr(agent, '_research_candidate', None) == 'pma_predictive_read_context_v1'
                 else None})
@@ -364,6 +376,13 @@ async def serve(args: argparse.Namespace) -> None:
             raise RuntimeError("PMA memory profile identity mismatch")
         from pma_model_profile import load_profile
         _, profile = load_profile(raw_profile, args.research_candidate)
+    worker_environment = None
+    if args.research_candidate == 'pma_predictive_read_context_v1':
+        from worker_environment import environment_identity, require_same_environment
+        worker_environment = environment_identity()
+        if not args.fake_memory:
+            expected = json.loads(os.environ.get('PMA_EXPECTED_WORKER_ENVIRONMENT', 'null'))
+            require_same_environment(expected, worker_environment)
     agent = construct_upstream(private / "upstream_agent",
                                memory_api_base=os.environ.get("PMA_MEMORY_API_BASE"),
                                memory_api_key=os.environ.get("PMA_MEMORY_API_KEY"),
@@ -486,6 +505,9 @@ async def serve(args: argparse.Namespace) -> None:
         agent._memory_llm.call = offline_memory
     episode = PMAEpisode(agent, run_id=args.run_id, task_id=args.task_id,
                          archive=private / "archive")
+    if worker_environment is not None:
+        (episode.archive / 'worker_environment.json').write_text(
+            json.dumps(worker_environment, indent=2, sort_keys=True) + '\n', encoding='utf-8')
     if args.research_candidate == 'pma_predictive_read_context_v1':
         from task_knowledge_file import TaskKnowledgeFile
         episode.task_knowledge_file = TaskKnowledgeFile(
@@ -503,6 +525,7 @@ async def serve(args: argparse.Namespace) -> None:
         "run_id": args.run_id, "task_id": args.task_id,
         "deadline_epoch": args.deadline_epoch, "fake_memory": args.fake_memory,
         "research_candidate": getattr(args, "research_candidate", "U"),
+        "manager_continuation_mode": agent._manager_continuation_mode,
         "pma_batch_rounds": episode.pma_batch_rounds,
         **({"citation_review_gate":args.citation_review_gate} if getattr(args,"citation_review_gate",None) else {}),
         **({"citation_review_strategy":args.citation_review_strategy} if getattr(args,"citation_review_strategy",None) else {})},

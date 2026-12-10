@@ -21,6 +21,7 @@ VENDOR_FILES = (
 SOURCE_FILES = tuple(dict.fromkeys(V3_SOURCE_FILES + (
     'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/'
     'manager_request_audit.py',
+    'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/manager_llm.py',
     'experiment_runner/__main__.py',
     'experiment_runner/evaluation_cache.py',
     'experiment_runner/runtime_reuse.py',
@@ -99,6 +100,8 @@ CONTEXT_PREDICTIVE_SOURCE_FILES = tuple(dict.fromkeys(PREDICTIVE_SOURCE_FILES + 
     'vendor/pma_89e5c0d/external/harbor/src/harbor/llms/lite_llm.py',
 )))
 READ_CONTEXT_PREDICTIVE_SOURCE_FILES = CONTEXT_PREDICTIVE_SOURCE_FILES + (
+    'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/worker_environment.py',
+    'requirements/pma-worker-constraints.txt',
     "method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/"
     "task_knowledge_file.py",
     "method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/"

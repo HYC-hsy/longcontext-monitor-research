@@ -54,11 +54,14 @@ def verify_startup_identity(manifest):
     return supplied
 
 
-def bind_prepared_identity(directory):
+def bind_prepared_identity(directory, *, worker_python=None):
     """Called during preparation: freeze committed code, never enable execution."""
     directory = Path(directory)
     path = directory / 'manifest.json'
     manifest = json.loads(path.read_text(encoding='utf-8'))
+    if manifest['planned_order'][0].get('research_candidate') == 'pma_predictive_read_context_v1':
+        from importlib import import_module
+        manifest['worker_environment'] = import_module(DRIVER + '.worker_environment').probe_worker(worker_python)
     manifest['runtime_startup_identity'] = code_identity(manifest)
     # This is an identity check, explicitly not a synthetic lifecycle certificate.
     manifest['status'] = 'prepared_not_executed'

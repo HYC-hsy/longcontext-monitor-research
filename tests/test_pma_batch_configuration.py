@@ -57,7 +57,8 @@ def prepared_fixture(tmp_path, monkeypatch):
                     '2fd12b88aafdd04a52c298e3940bcb189f9766d6'},
         'method': 'pma-predictive-read-context', 'slots': [{'task': 'db-wal-recovery'}],
         'runtime_policy': dict(UNCAPPED), 'environment': {'profiles': {
-            'task_profile_file': str(task_profile), 'pma_profile_file': str(pma_profile)}}}
+            'task_profile_file': str(task_profile), 'pma_profile_file': str(pma_profile)},
+            'paths': {'worker_python': sys.executable}}}
     return config, manifest
 
 
@@ -177,6 +178,11 @@ def test_source_identity_and_adapter_forwarding(prepared_fixture):
         assert path in manifest.V3_SOURCE_FILES
         assert path in sources
         assert (ROOT / path).is_file()
+    for path in (DRIVER.replace('.', '/') + '/manager_llm.py',
+                 DRIVER.replace('.', '/') + '/worker_environment.py',
+                 'requirements/pma-worker-constraints.txt'):
+        assert path in sources
+        assert (ROOT / path).is_file()
     tree = ast.parse((STAGE / 'harbor_adapter.py').read_text())
     forward = next(node.value for node in tree.body if isinstance(node, ast.Assign)
                    and any(isinstance(target, ast.Name) and target.id == 'FORWARD'
@@ -251,6 +257,8 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     monkeypatch.setattr(launcher, 'clean_owned_containers', lambda *_: [])
     monkeypatch.setattr(launcher, 'capture_mounts', lambda *_a, **_k: [])
     monkeypatch.setattr(launcher, '_owned_volume_clearance', lambda *_: {'status': 'clean'})
+    environment = importlib.import_module(DRIVER + '.worker_environment')
+    monkeypatch.setattr(environment, 'probe_worker', lambda _: manifest['worker_environment'])
     monkeypatch.setattr(launcher.subprocess, 'Popen', start)
     monkeypatch.setattr(launcher.subprocess, 'run', lambda command, **_: SimpleNamespace(
         stdout='459ff6ec99417589b7f679d14ddf3b3f0ae4f1dc' if 'rev-parse' in command else ''))
@@ -258,6 +266,8 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     assert calls[0][0][calls[0][0].index('--pma-batch-rounds') + 1] == str(rounds)
     assert calls[0][0][calls[0][0].index('--deadline-epoch') + 1] == 'uncapped'
     assert 'GA_PMA_BATCH_ROUNDS' not in calls[0][1]
+    assert calls[0][0][0] == sys.executable
+    assert json.loads(calls[0][1]['PMA_EXPECTED_WORKER_ENVIRONMENT']) == manifest['worker_environment']
     assert verified_specs[0]['pma_batch_rounds'] == rounds
     if ready_rounds != rounds:
         assert len(calls) == 1

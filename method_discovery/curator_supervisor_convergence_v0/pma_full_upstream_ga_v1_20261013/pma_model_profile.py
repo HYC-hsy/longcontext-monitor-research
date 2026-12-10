@@ -15,6 +15,24 @@ CLAUDE_MODELS = {"claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-
 OPENAI_MODELS = {"gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra"}
 
 
+def continuation_mode(profile: dict | None, candidate: str) -> str:
+    """Resolve the protocol independently of temperature, validating transport support.
+
+    Unprofiled/historical constructors retain their original text protocol.
+    A Responses comparison must choose legacy_text explicitly; never silently
+    change the conversation protocol just because the model was changed.
+    """
+    if candidate != READ_CONTEXT or profile is None:
+        return "legacy_text"
+    mode = profile.get("continuation_mode", "receipt_only")
+    if mode not in ("receipt_only", "legacy_text"):
+        raise ValueError("continuation_mode must be receipt_only or legacy_text")
+    if profile.get("model") in OPENAI_MODELS and mode != "legacy_text":
+        raise ValueError("Responses transport requires explicit continuation_mode=legacy_text; "
+                         "receipt_only is not supported by that adapter")
+    return mode
+
+
 def read_context_temperature(profile: dict) -> int | float:
     """Requested Claude manager temperature, not a claim of provider support."""
     value = profile.get("temperature", 1)
@@ -68,4 +86,5 @@ def load_profile(raw: bytes, candidate: str) -> tuple[str, dict]:
         raise ValueError("PMA request timeout missing")
     if not isinstance(profile.get("max_retries"), int) or profile["max_retries"] < 0:
         raise ValueError("PMA retry setting missing")
+    continuation_mode(profile, candidate)
     return name, profile

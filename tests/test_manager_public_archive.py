@@ -16,7 +16,11 @@ def test_public_archive_keeps_request_checks_and_usage_but_not_private_fields(tm
     wire = {'call_sequence': 1, 'request_sent': True, 'request_check_status': 'matched',
             'expected_request': {'system_present': True, 'system_sha256': 'a'*64},
             'actual_request': {'system_present': True, 'system_sha256': 'a'*64},
-            'authorization': 'private-token'}
+            'authorization': 'private-token',
+            'request_size': {'encoded_body_bytes': 200, 'input_tokens': None},
+            'context_budget': {'declared_model_context_tokens': None}}
+    environment = {'schema': 'pma-worker-environment-v1', 'python': '3.12.13',
+                   'packages': {'httpx': 'synthetic'}, 'apikey': 'private-token'}
     files = {
         slot/'run_identity.json': {'run_id': 'synthetic', 'run_root': str(run)},
         slot/'plan.json': {'schema': 'pma-ga-single-plan-v1'},
@@ -28,6 +32,7 @@ def test_public_archive_keeps_request_checks_and_usage_but_not_private_fields(tm
         run/'host_private/archive/memory.json': {'knowledge': [], 'procedural': []},
         run/'host_private/archive/memory_response.jsonl': metadata,
         run/'host_private/archive/memory_http_wire.jsonl': wire,
+        run/'host_private/archive/worker_environment.json': environment,
     }
     for path, value in files.items():
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -46,5 +51,11 @@ def test_public_archive_keeps_request_checks_and_usage_but_not_private_fields(tm
     actual_wire = json.loads((target/'pma_http_wire_public.json').read_text())[0]
     assert actual_wire['request_check_status'] == 'matched'
     assert actual_wire['expected_request'] == actual_wire['actual_request'] == wire['actual_request']
+    assert actual_wire['request_size'] == wire['request_size']
+    assert actual_wire['context_budget'] == wire['context_budget']
+    actual_environment = json.loads((target/'pma_worker_environment_public.json').read_text())
+    assert actual_environment['packages'] == environment['packages']
+    assert actual_environment['python'] == environment['python']
+    assert 'private-token' not in json.dumps(actual_environment)
     assert 'private-signature' not in json.dumps(shown)
     assert 'private-token' not in json.dumps(actual_wire)

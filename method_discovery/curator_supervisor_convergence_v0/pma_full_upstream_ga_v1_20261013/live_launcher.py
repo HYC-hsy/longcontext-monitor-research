@@ -503,6 +503,9 @@ def run_live(args) -> dict:
                                   'pos-ga-single-manifest-v1'} else 'U')
     if candidate != expected_candidate or (args.condition == 'A' and candidate != 'U'):
         raise RuntimeError('PMA candidate differs from frozen plan')
+    if candidate == 'pma_predictive_read_context_v1' and not fixture:
+        from .worker_environment import probe_worker, require_same_environment
+        require_same_environment(manifest.get('worker_environment'), probe_worker(args.worker_python))
     if stateful and (args.condition != 'B' or fixture and not
             manifest.get('zero_model_fixture_only') or
             task_policy != 'complete-response-v1' or
@@ -741,6 +744,9 @@ def run_live(args) -> dict:
             worker_env['PMA_MEMORY_PROFILE_FILE'] = str(memory_profile_path)
             worker_env['PMA_MEMORY_PROFILE_SHA256'] = manifest['pma_profile_sha256']
             worker_env['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
+            worker_env.pop('PMA_EXPECTED_WORKER_ENVIRONMENT', None)
+            if candidate == 'pma_predictive_read_context_v1' and not fixture:
+                worker_env['PMA_EXPECTED_WORKER_ENVIRONMENT'] = json.dumps(manifest['worker_environment'])
             if profile_fixture:
                 worker_env['CANDIDATE_FAKE_HOST_CAPTURE'] = str(
                     root / 'archive/fake_host_calls.jsonl')
@@ -757,7 +763,7 @@ def run_live(args) -> dict:
                 worker_path = (STAGE.parents[2] / 'method_discovery' /
                     'pos_pma_complement_v1_20261019/test_fake_host_entry.py')
             worker_args = [
-                str(Path(args.worker_python).resolve(strict=True)), str(worker_path),
+                str(Path(args.worker_python).absolute()), str(worker_path),
                 '--run-id', args.run_id, '--task-id', args.task,
                 '--private-root', str(root / 'host_private'),
                 '--requests', str(root / 'control' / 'spool' / 'requests'),

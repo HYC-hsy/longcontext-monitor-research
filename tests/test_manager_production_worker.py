@@ -74,6 +74,11 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 await asyncio.gather(worker, return_exceptions=True)
 
     asyncio.run(exercise())
+    identity = json.loads((private/'archive/worker_environment.json').read_text())
+    assert identity['schema'] == 'pma-worker-environment-v1'
+    assert 'litellm' in identity['packages']
+    ready = json.loads((private/'worker_ready.json').read_text())
+    assert ready['manager_continuation_mode'] == 'receipt_only'
     cycle_path = next(private.rglob('memory_cycle.jsonl'))
     cycles = [json.loads(x) for x in cycle_path.read_text().splitlines()]
     assert len(cycles) == 2

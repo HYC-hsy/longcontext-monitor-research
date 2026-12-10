@@ -281,6 +281,21 @@ class LiteLLM(BaseLLM):
         tools: list[dict[str, Any]] | None = None,
         **kwargs,
     ) -> LLMResponse:
+        return await self.call_once(prompt, message_history=message_history,
+                                    response_format=response_format, logging_path=logging_path,
+                                    system=system, tools=tools, **kwargs)
+
+    async def call_once(
+        self,
+        prompt: str,
+        message_history: list[dict[str, Any] | Message] = [],
+        response_format: dict | type[BaseModel] | None = None,
+        logging_path: Path | None = None,
+        system: str | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        **kwargs,
+    ) -> LLMResponse:
+        """One adapter attempt; callers with their own retry policy use this entry."""
         if response_format is not None and not self._supports_response_format:
             if isinstance(response_format, dict):
                 schema = json.dumps(response_format, indent=2)

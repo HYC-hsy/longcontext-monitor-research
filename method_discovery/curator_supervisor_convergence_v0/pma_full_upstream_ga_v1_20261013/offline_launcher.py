@@ -12,7 +12,6 @@ import subprocess
 import time
 
 from long_context_bench.scripts.isolated_run_bundle import build_bundle, digest_tree
-from method_discovery.curator_supervisor_convergence_v0.real_task_effect_pilot_preflight_20261010.pilot_offline_harbor import _offline_gateway
 from .six_task_assets import materialize_public
 
 
@@ -244,6 +243,8 @@ def _prepare_common(args, *, fake_gateway: bool) -> dict:
                 raise RuntimeError('PoS bundled execution source differs: ' + name)
             executed_pos_sources[name] = actual
     if fake_gateway:
+        from method_discovery.curator_supervisor_convergence_v0.real_task_effect_pilot_preflight_20261010.pilot_offline_harbor import _offline_gateway
+
         _offline_gateway(root, runtime, args.python_home)
     if fake_gateway and getattr(args, "multiturn_fixture", False):
         fake_compose = json.loads(compose.read_text(encoding="utf-8"))

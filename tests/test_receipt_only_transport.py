@@ -147,6 +147,10 @@ def test_full_system_history_and_receipts_survive_every_request(
     assert len(audit_rows) == len(bodies) == len(sent)
     assert all(row['request_check_status'] == 'matched' and row['request_sent'] for row in audit_rows)
     assert all(row['expected_request'] == row['actual_request'] for row in audit_rows)
+    assert all(row['request_size']['encoded_body_bytes'] > 0 for row in audit_rows)
+    assert all(row['context_budget']['history_policy']['history_budget_chars'] == 90000
+               for row in audit_rows)
+    assert all(row['context_budget']['declared_model_context_tokens'] is None for row in audit_rows)
 
 
 @pytest.mark.parametrize('system', [None, '', ' \n '])

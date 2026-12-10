@@ -299,6 +299,12 @@ def project_slot(directory: Path, target: Path, secrets: list[str]) -> dict:
     phases = {}
     if status.get('condition') == 'B':
         base = run_root / 'host_private/archive'
+        environment_path = base / 'worker_environment.json'
+        if environment_path.is_file():
+            environment = json.loads(environment_path.read_text(encoding='utf-8'))
+            emit(environment_path, 'pma_worker_environment_public.json', {
+                key: environment.get(key) for key in
+                ('schema', 'python', 'implementation', 'system', 'machine', 'packages')})
         request_path = base / 'memory_payload.jsonl'
         phase_path = base / 'memory_transport.jsonl'
         trajectory_path = base / 'trajectory_memory.json'
@@ -307,6 +313,8 @@ def project_slot(directory: Path, target: Path, secrets: list[str]) -> dict:
         emit(request_path, 'pma_requests_public.json', [{
             'phase': row.get('phase'), 'started_epoch': row.get('started_epoch'),
             **({'call_sequence': row.get('call_sequence'), 'cycle_step': row.get('cycle_step'),
+                'context_budget': row.get('context_budget'),
+                'history_transform': row.get('history_transform'),
                 'message_history': projector.json_value(row.get('message_history'),
                     f'pma_request[{n}].message_history')}
                if row.get('phase') == 'unified_memory' else {}),
@@ -343,6 +351,7 @@ def project_slot(directory: Path, target: Path, secrets: list[str]) -> dict:
               'reasoning_effort', 'max_tokens', 'tool_choice_present', 'tool_choice',
               'tool_names', 'tools_sha256', 'api_version', 'request_sent',
               'expected_request', 'actual_request', 'request_check_status',
+              'request_size', 'context_budget',
               'request_mismatch_fields', 'request_check_error_type',
               'body_parse_error_type', 'transport_error_type', 'http_status')),
             ('memory_tool_results.jsonl', 'pma_tool_results_public.json',

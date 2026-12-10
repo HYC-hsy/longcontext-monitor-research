@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 from copy import deepcopy
+from functools import partial
 import hashlib
 import json
 import os
@@ -18,7 +19,7 @@ from harbor.llms.base import BaseLLM, LLMResponse
 from memory_agent.memory_enabled_agent import MemoryEnabledTerminus2
 
 from pma_model_profile import (CLAUDE_MODELS, OPENAI_MODELS, READ_CONTEXT,
-                               read_context_temperature)
+                               read_context_temperature, continuation_mode)
 
 
 class DisabledActorLLM(BaseLLM):
@@ -64,6 +65,7 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             raise ValueError("PMA model is not bound to the selected candidate")
         if not memory_profile.get("apibase") or not memory_profile.get("apikey"):
             raise ValueError("PMA memory profile lacks transport configuration")
+    manager_continuation = continuation_mode(memory_profile, research_candidate)
     # Scope the configurable default to this Claude manager only. Legacy and
     # Responses paths retain their existing settings and validation.
     configurable_temperature = (memory_profile is not None
@@ -72,6 +74,20 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
     manager_temperature = (read_context_temperature(memory_profile)
         if configurable_temperature else
         memory_profile.get("temperature", 0.3) if memory_profile is not None else 0.3)
+    memory_llm = None
+    if memory_profile is not None:
+        if memory_profile['model'] in OPENAI_MODELS:
+            from responses_memory_llm import ResponsesMemoryLLM
+            memory_llm = ResponsesMemoryLLM(memory_profile)
+        else:
+            from manager_llm import ClaudeManagerLLM
+            memory_llm = ClaudeManagerLLM(memory_profile, temperature=manager_temperature,
+                continuation_mode=manager_continuation, explicit_temperature=configurable_temperature)
+    manager_options = {}
+    if research_candidate == READ_CONTEXT:
+        from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent
+        manager_options['memory_agent_factory'] = partial(ReminderToolMemoryAgent,
+            think_buffer=True, receipt_only_continuation=manager_continuation == 'receipt_only')
     actor = DisabledActorLLM()
     agent = MemoryEnabledTerminus2(
         logs_dir=logs_dir, model_name="disabled-actor-not-ga-task-model",
@@ -89,20 +105,15 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
         sliding_window_size=pma_batch_rounds, reset_status_on_episode=True,
         reset_knowledge_on_episode=False, reset_procedural_on_episode=False,
         injection_method="user_turn",
+        memory_llm=memory_llm, **manager_options,
     )
-    # The pinned Harbor constructor accepts **kwargs but does not consume an
-    # injected `llm` keyword. GA owns the only actor loop; replace the inert
-    # backend before any episode method can call it.
-    agent._llm = actor
+    # The pinned constructor accepts the inert backend; never create an actor transport.
     if agent._llm is not actor:
         raise RuntimeError("upstream actor backend was not disabled")
-    if memory_profile is not None and memory_profile["model"] in OPENAI_MODELS:
-        from responses_memory_llm import ResponsesMemoryLLM
-        agent._memory_llm = ResponsesMemoryLLM(memory_profile)
-    if research_candidate in {"pma_predictive_f838_v1", "pma_predictive_context_v1", "pma_predictive_read_context_v1"}:
-        if research_candidate == "pma_predictive_read_context_v1":
-            from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent as PredictiveMemoryAgent
-        elif research_candidate == "pma_predictive_context_v1":
+    if research_candidate == READ_CONTEXT:
+        agent._research_candidate = research_candidate
+    elif research_candidate in {"pma_predictive_f838_v1", "pma_predictive_context_v1"}:
+        if research_candidate == "pma_predictive_context_v1":
             from memory_agent.memory.context_predictive_memory_agent import ContextPredictiveMemoryAgent as PredictiveMemoryAgent
         else:
             from memory_agent.memory.predictive_memory_agent import MemoryAgent as PredictiveMemoryAgent
@@ -112,9 +123,7 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             max_memory_in_prompt=original.max_memory_in_prompt,
             use_bm25_prefilter=original.use_bm25_prefilter,
             keep_thinking=original.keep_thinking,
-            use_structured_tools=original.use_structured_tools,
-            **({'think_buffer': True, 'receipt_only_continuation': configurable_temperature}
-               if research_candidate == 'pma_predictive_read_context_v1' else {}))
+            use_structured_tools=original.use_structured_tools)
         agent._research_candidate = research_candidate
     elif research_candidate in {"V1", "D1"}:
         from decision_reminder_agent import DecisionReminderAgent
@@ -172,46 +181,7 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             variant=research_candidate, llm=agent._memory_llm, memory=bank,
             keep_thinking=False, use_structured_tools=True)
         agent._research_candidate = research_candidate
-    if memory_profile is not None and memory_profile["model"] in CLAUDE_MODELS:
-        # Transport-only adaptation. The upstream memory prompts, bank, trigger,
-        # memory semantics remain unchanged. This profile owns bounded retries.
-        memory_llm = agent._memory_llm
-        memory_llm._reasoning_effort = memory_profile["reasoning_effort"]
-        original_call = memory_llm.call
-        # Bypass the fixed three-attempt decorator, not the Harbor adapter.
-        single_attempt = original_call.__wrapped__
-        from claude_memory_retry import call_with_retries
-
-        async def profiled_call(*, prompt, system, tools=None, message_history=None):
-            kwargs = dict(prompt=prompt, system=system, tools=tools,
-                          max_tokens=memory_profile["max_tokens"],
-                          thinking={"type": "adaptive"},
-                          timeout=memory_profile["read_timeout"])
-            if prompt is None:
-                if not configurable_temperature or not message_history or message_history[-1].get("role") != "tool":
-                    raise ValueError("receipt-only continuation requires the Claude manager's tool receipt")
-                if not isinstance(system, str) or not system.strip():
-                    raise ValueError("receipt-only continuation requires the full system prompt")
-                from harbor.llms.utils import add_anthropic_caching
-                # Pinned Harbor appends a user prompt, then applies kwargs over
-                # its completion payload. Replace that entire list, retaining
-                # this call's system (including soft guidance) and all history,
-                # while omitting only the additional user prompt.
-                messages = [{"role": "system", "content": system}, *message_history]
-                kwargs["messages"] = add_anthropic_caching(messages, memory_llm._model_name)
-                kwargs["prompt"] = ""  # Harbor requires an argument; not sent.
-            if configurable_temperature:
-                # Explicitly retain the configured value in each call/retry.
-                # Do not change drop_params, thinking, or the provider route.
-                kwargs["temperature"] = manager_temperature
-            if message_history is not None:
-                kwargs["message_history"] = message_history
-            async def attempt(**request):
-                return await single_attempt(memory_llm, **request)
-            return await call_with_retries(attempt, max_retries=memory_profile.get("max_retries", 2),
-                observer=getattr(memory_llm, "_pma_retry_observer", None), **kwargs)
-
-        memory_llm.call = profiled_call
+    agent._manager_continuation_mode = manager_continuation
     return agent
 
 

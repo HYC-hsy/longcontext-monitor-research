@@ -22,7 +22,7 @@ from .offline_launcher import image_identity
 from .six_task_assets import descriptor, materialize_public
 from .six_task_plan import ORDER
 from .export_official_evaluator import SIX_TASKS
-from .pma_model_profile import load_profile
+from .pma_model_profile import load_profile, continuation_mode
 
 STAGE = Path(__file__).resolve().parent
 SOURCE_FILES = (
@@ -279,7 +279,8 @@ def prepare(source: Path, task_profile: Path, pma_profile: Path,
                           task_turns_max=None, agent_wall_seconds=None)
         if candidate == 'pma_predictive_read_context_v1':
             method.update(conditions={'B': 'GA_plus_predictive_PMA_read_context_v1'},
-                          task_turns_max=None, agent_wall_seconds=None)
+                          task_turns_max=None, agent_wall_seconds=None,
+                          manager_continuation_mode=continuation_mode(pma_settings, candidate))
         if candidate == 'pma_predictive_context_v1':
             method.update(conditions={'B': 'GA_plus_predictive_PMA_context_v1'},
                           task_turns_max=None, agent_wall_seconds=None)

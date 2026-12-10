@@ -106,7 +106,8 @@ def load_config(path):
             value = mapping[key]
             if not isinstance(value, str) or not value:
                 raise ValueError(f'empty or invalid path: {key}')
-            mapping[key] = str((path.parent / value).resolve())
+            resolved = path.parent / value
+            mapping[key] = str(resolved.absolute() if key == 'worker_python' else resolved.resolve())
     return config
 
 
@@ -261,7 +262,7 @@ def execute(plan, output, mode, backend=None):
                                                    if k != 'runtime_reuse'})
         outcome = backend.prepare(argparse.Namespace(**args))
         from .startup import bind_prepared_identity
-        bind_prepared_identity(directory)
+        bind_prepared_identity(directory, worker_python=paths.get('worker_python'))
         outcome = json.loads((directory / 'run_identity.json').read_text())
         single = json.loads((directory / 'plan.json').read_text())
         actual_candidate = single.get('research_candidate', single.get('method', 'U'))

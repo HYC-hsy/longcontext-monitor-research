@@ -127,6 +127,8 @@ def _tools(schema: list[dict] | None) -> list[dict] | None:
 class ResponsesMemoryLLM(BaseLLM):
     """Stateless GPT transport; all function and encrypted-reasoning items replay."""
 
+    supported_continuation_modes = frozenset({'legacy_text'})
+
     def __init__(self, profile: dict):
         from openai import AsyncOpenAI
 
@@ -136,6 +138,8 @@ class ResponsesMemoryLLM(BaseLLM):
         self._model_name = "openai/" + self.model
         self.max_tokens = profile["max_tokens"]
         self.context_window = profile["model_context_window"]
+        self.context_window_tokens = self.context_window
+        self.output_limit_tokens = self.max_tokens
         self.effort = profile["reasoning_effort"]
         self.client = AsyncOpenAI(
             api_key=profile["apikey"], base_url=profile["apibase"],

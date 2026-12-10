@@ -14,6 +14,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import subprocess
 import sys
 import tempfile
 from unittest.mock import patch
@@ -34,8 +35,9 @@ def text(content):
         b['text'] for b in content if b['type'] == 'text')
 
 
-async def verify(payload_root):
-    from episode import construct_upstream
+async def verify(payload_root, constructor=None):
+    if constructor is None:
+        from episode import construct_upstream as constructor
     from harbor.llms import lite_llm
     from litellm.llms.anthropic.chat.transformation import AnthropicConfig
     from pma_model_profile import READ_CONTEXT
@@ -47,7 +49,7 @@ async def verify(payload_root):
     result = {'scope': 'Offline request construction/translation; zero model/network calls',
               'litellm_version': importlib.metadata.version('litellm'), 'files': []}
     with tempfile.TemporaryDirectory() as temporary:
-        host = construct_upstream(Path(temporary), research_candidate=READ_CONTEXT,
+        host = constructor(Path(temporary), research_candidate=READ_CONTEXT,
             memory_profile=dict(provider='anthropic', api_mode='messages',
                 model='claude-opus-5-5', apibase='https://example.invalid',
                 apikey='synthetic-only', thinking_type='adaptive', reasoning_effort='high',
@@ -86,7 +88,11 @@ async def verify(payload_root):
                         'receipt_only': p['prompt'] is None, 'full_system_preserved': True,
                         'system_sha256': hashlib.sha256(p['system'].encode()).hexdigest(),
                         'receipts_preserved': True, 'tools_preserved': True,
-                        'visible_request_matched': True})
+                        'visible_request_matched': True,
+                        'sdk_request_sha256': hashlib.sha256(json.dumps(
+                            kwargs, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest(),
+                        'wire_body_sha256': hashlib.sha256(json.dumps(
+                            body, sort_keys=True, ensure_ascii=False).encode()).hexdigest()})
                     raise Captured()
 
                 with patch.object(lite_llm.litellm, 'acompletion', capture):
@@ -109,9 +115,22 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('payload_root', type=Path)
     parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--baseline-ref', help='Optional trusted Git revision of episode.py to compare offline')
     args = parser.parse_args()
+    constructor = None
+    if args.baseline_ref:
+        source = subprocess.check_output(['git', 'show', args.baseline_ref + ':' +
+            (STAGE/'episode.py').relative_to(ROOT).as_posix()], cwd=ROOT, text=True)
+        namespace = {'__name__': 'pma_baseline_episode', '__file__': str(STAGE/'episode.py')}
+        exec(compile(source, 'baseline_episode.py', 'exec'), namespace)
+        constructor = namespace['construct_upstream']
     with patch.object(socket.socket, 'connect', side_effect=AssertionError('Network forbidden')):
         result = asyncio.run(verify(args.payload_root))
+        if constructor is not None:
+            baseline = asyncio.run(verify(args.payload_root, constructor))
+            assert result['files'] == baseline['files'], 'Request construction changed from baseline'
+            result['baseline_comparison'] = {'ref': args.baseline_ref,
+                                            'identical_requests': result['requests']}
     args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps({k: v for k, v in result.items() if k != 'files'}, ensure_ascii=False))
 

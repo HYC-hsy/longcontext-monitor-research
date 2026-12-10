@@ -101,6 +101,10 @@ class FrontendTests(unittest.TestCase):
             'kind': 'synthetic_test_identity', 'code_commit': 'fixture'})
         identity.start()
         self.addCleanup(identity.stop)
+        worker = patch(DRIVER + '.worker_environment.probe_worker', return_value={
+            'schema': 'pma-worker-environment-v1', 'python': 'synthetic', 'packages': {}})
+        worker.start()
+        self.addCleanup(worker.stop)
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)

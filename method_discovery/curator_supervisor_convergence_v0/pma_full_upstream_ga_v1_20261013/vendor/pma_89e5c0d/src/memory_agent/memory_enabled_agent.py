@@ -60,20 +60,24 @@ class MemoryEnabledTerminus2(Terminus2):
         reset_procedural_on_episode: bool = False,
         injection_method: str = "system_prompt",
         truncation_pairs: int = 0,
+        memory_llm=None,
+        memory_agent_factory=None,
         **kwargs,
     ):
         super().__init__(logs_dir=logs_dir, model_name=model_name, truncation_pairs=truncation_pairs, **kwargs)
 
         # Memory components
         self._memory = UniversalMemory()
-        self._memory_llm = LiteLLM(
+        self._memory_llm = memory_llm if memory_llm is not None else LiteLLM(
             model_name=memory_model_name,
             api_base=memory_api_base,
             api_key=memory_api_key,
             temperature=memory_temperature,
             max_thinking_tokens=memory_max_thinking_tokens,
         )
-        self._memory_agent = MemoryAgent(llm=self._memory_llm, memory=self._memory, keep_thinking=memory_keep_thinking, use_structured_tools=memory_use_structured_tools)
+        factory = memory_agent_factory if memory_agent_factory is not None else MemoryAgent
+        self._memory_agent = factory(llm=self._memory_llm, memory=self._memory,
+            keep_thinking=memory_keep_thinking, use_structured_tools=memory_use_structured_tools)
         self._injection_method = injection_method
 
         # Snapshot support (set by runner if enroot.save_snapshots=true)

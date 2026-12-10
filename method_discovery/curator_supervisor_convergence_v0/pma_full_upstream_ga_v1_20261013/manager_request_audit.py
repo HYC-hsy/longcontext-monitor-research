@@ -101,3 +101,16 @@ def expected_request(system, message_history, prompt, tools):
 
 def wire_request(body):
     return _summary(body.get('system'), body.get('messages'), body.get('tools'), wire=True)
+
+
+def wire_size(body, encoded_body_bytes):
+    """Exact wire bytes and serialized component sizes; these are not token counts."""
+    def characters(value):
+        return len(json.dumps(value, ensure_ascii=False, separators=(',', ':'))) if value is not None else 0
+
+    return {'encoded_body_bytes': encoded_body_bytes,
+            'system_chars': characters(body.get('system', body.get('instructions'))),
+            'messages_chars': characters(body.get('messages', body.get('input'))),
+            'tools_chars': characters(body.get('tools')),
+            'body_chars': characters(body), 'input_tokens': None,
+            'token_limit_check': 'not_performed_no_authoritative_local_token_count'}
