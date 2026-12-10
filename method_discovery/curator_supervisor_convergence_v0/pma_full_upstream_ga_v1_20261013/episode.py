@@ -190,11 +190,15 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             if prompt is None:
                 if not configurable_temperature or not message_history or message_history[-1].get("role") != "tool":
                     raise ValueError("receipt-only continuation requires the Claude manager's tool receipt")
+                if not isinstance(system, str) or not system.strip():
+                    raise ValueError("receipt-only continuation requires the full system prompt")
                 from harbor.llms.utils import add_anthropic_caching
                 # Pinned Harbor appends a user prompt, then applies kwargs over
-                # its completion payload. Override messages using the same cache
-                # helper on receipt-ended history, not a blank user message.
-                kwargs["messages"] = add_anthropic_caching(message_history, memory_llm._model_name)
+                # its completion payload. Replace that entire list, retaining
+                # this call's system (including soft guidance) and all history,
+                # while omitting only the additional user prompt.
+                messages = [{"role": "system", "content": system}, *message_history]
+                kwargs["messages"] = add_anthropic_caching(messages, memory_llm._model_name)
                 kwargs["prompt"] = ""  # Harbor requires an argument; not sent.
             if configurable_temperature:
                 # Explicitly retain the configured value in each call/retry.

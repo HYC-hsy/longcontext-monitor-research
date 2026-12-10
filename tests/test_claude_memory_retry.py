@@ -106,6 +106,17 @@ def test_audit_failure_not_retried(no_sleep):
     assert not no_sleep
 
 
+def buffered_write_messages(reminder, memory):
+    from test_predictive_memory_read import call
+    return [
+        {'content':'Read.','tool_calls':[call('memory_read',{'bank_id':'knowledge'},'r')]},
+        {'content':'','tool_calls':[call('think',{'thought':'fixture note'},'t1')]},
+        {'content':'Present material.','tool_calls':[call('send_reminder',{'content':reminder},'s')]},
+        {'content':'','tool_calls':[call('think',{'thought':'fixture note'},'t2')]},
+        {'content':'Save material.','tool_calls':[call('memory_add',{'content':memory},'a')]},
+    ]
+
+
 def test_real_profile_binding_bypasses_decorator_and_tools_execute_once(tmp_path,monkeypatch,no_sleep):
     from episode import construct_upstream
     from worker_main import install_transport_audit
@@ -117,12 +128,7 @@ def test_real_profile_binding_bypasses_decorator_and_tools_execute_once(tmp_path
         'thinking_type':'adaptive','temperature':1,'reasoning_effort':'high',
         'max_tokens':8192,'read_timeout':300,'max_retries':2}
     host=construct_upstream(tmp_path/'agent',research_candidate='pma_predictive_read_context_v1',memory_profile=profile)
-    replies=iter([
-        {'content':'Read.','tool_calls':[{'id':'r','type':'function','function':{'name':'memory_read','arguments':'{"bank_id":"knowledge"}'}}]},
-        {'content':'Judge and save.','tool_calls':[
-            {'id':'s','type':'function','function':{'name':'send_reminder','arguments':'{"content":"remind once"}'}},
-            {'id':'a','type':'function','function':{'name':'memory_add','arguments':'{"content":"preserve once"}'}}]},
-        {'content':'Finished.'}])
+    replies=iter(buffered_write_messages('remind once','preserve once') + [{'content':'Finished.'}])
     seen=[]
     async def completion(**kwargs):
         seen.append(kwargs)
@@ -131,12 +137,12 @@ def test_real_profile_binding_bypasses_decorator_and_tools_execute_once(tmp_path
     monkeypatch.setattr(lite_llm.litellm,'acompletion',completion)
     audit=tmp_path/'audit';audit.mkdir();install_transport_audit(host,audit)
     result=run(host._memory_agent)
-    assert len(seen)==5 and no_sleep==[1.5,3]
+    assert len(seen)==8 and no_sleep==[1.5,3]
     assert all(x['max_retries']==x['num_retries']==0 for x in seen)
     assert len(host._memory.knowledge)==1 and host._memory.knowledge[0].content=='preserve once'
     rows=[json.loads(x) for x in (audit/'memory_retry_attempts.jsonl').read_text().splitlines()]
     assert [r['attempt'] for r in rows if r['call_sequence']==1 and r['event']=='attempt_started']==[1,2,3]
-    assert {r['call_sequence'] for r in rows}=={1,2,3}
+    assert {r['call_sequence'] for r in rows}==set(range(1,7))
     assert all(r['observed_http_status']=='unknown' for r in rows if r['event']=='attempt_finished')
     assert len([o for o in result.operations if o.action=='add'])==1
     assert len([o for o in result.operations if o.action=='send_reminder'])==1
@@ -190,18 +196,17 @@ def test_failure_after_reminder_and_save_never_delivers_partial_wake(tmp_path,mo
        'temperature':1,'reasoning_effort':'high','max_tokens':8192,'read_timeout':300,'max_retries':1}
     host=construct_upstream(tmp_path/'a',research_candidate='pma_predictive_read_context_v1',memory_profile=p)
     count=0
+    replies=iter(buffered_write_messages('not delivered','saved once'))
     async def completion(**kwargs):
         nonlocal count
         count+=1
-        if count>1:raise ConnectionError('disconnected on follow-up')
-        return {'choices':[{'message':{'content':'Judge and save.','tool_calls':[
-            {'id':'s','type':'function','function':{'name':'send_reminder','arguments':'{"content":"not delivered"}'}},
-            {'id':'a','type':'function','function':{'name':'memory_add','arguments':'{"content":"saved once"}'}}]},'finish_reason':'stop'}]}
+        if count>5:raise ConnectionError('disconnected on follow-up')
+        return {'choices':[{'message':next(replies),'finish_reason':'stop'}]}
     monkeypatch.setattr(lite_llm.litellm,'acompletion',completion)
     host._memory_agent.set_phase1_context(task='original',trajectory='')
     host._task_description='original'
     with pytest.raises(GAHistoryIntegrityError):asyncio.run(host._trigger_memory_agent(1))
-    assert count==3 and len(host._memory.knowledge)==1
+    assert count==7 and len(host._memory.knowledge)==1
     assert host._memory_agent._recorded_reminders==['not delivered']
     assert host._get_memory_system_prompt() is None
 
@@ -219,25 +224,23 @@ def test_mid_wake_retries_do_not_replay_successful_tools_or_mirror(tmp_path,monk
     mirror=TaskKnowledgeFile(host._memory,directory,run_id='r',task_id='t')
     audit=tmp_path/'audit';audit.mkdir();install_transport_audit(host,audit)
     count=0
+    replies=iter(buffered_write_messages('one reminder','one entry') + [{'content':'Finished.'}])
     async def completion(**kwargs):
         nonlocal count
         count+=1
-        if count in [2,3]:raise ConnectionError('mid-wake disconnect')
-        message={'content':'Finished.'} if count==4 else {'content':'Judge and save.','tool_calls':[
-            {'id':'s','type':'function','function':{'name':'send_reminder','arguments':'{"content":"one reminder"}'}},
-            {'id':'a','type':'function','function':{'name':'memory_add','arguments':'{"content":"one entry"}'}}]}
-        return {'choices':[{'message':message,'finish_reason':'stop'}]}
+        if count in [6,7]:raise ConnectionError('mid-wake disconnect')
+        return {'choices':[{'message':next(replies),'finish_reason':'stop'}]}
     monkeypatch.setattr(lite_llm.litellm,'acompletion',completion)
     host._memory_agent.set_phase1_context(task='original',trajectory='')
     host._task_description='original'
     asyncio.run(host._trigger_memory_agent(1))
-    assert count==4 and len(host._memory.knowledge)==1
+    assert count==8 and len(host._memory.knowledge)==1
     assert host._memory_agent._recorded_reminders==['one reminder']
     assert len(json.loads(mirror.path.read_text())['knowledge'])==1
     assert 'one reminder' in host._get_memory_system_prompt()
     assert host._get_memory_system_prompt() is None
     rows=[json.loads(x) for x in (audit/'memory_retry_attempts.jsonl').read_text().splitlines()]
-    assert [x['attempt'] for x in rows if x['call_sequence']==2 and x['event']=='attempt_started']==[1,2,3]
+    assert [x['attempt'] for x in rows if x['call_sequence']==6 and x['event']=='attempt_started']==[1,2,3]
 
 
 @pytest.mark.parametrize('mode',['unified','remind_first','reminder_tool'])

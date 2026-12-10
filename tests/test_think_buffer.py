@@ -92,6 +92,45 @@ def test_output_without_think_is_rejected_then_recovered(name, args):
     assert result.context_for_action != 'premature'
 
 
+@pytest.mark.parametrize('receipt_only', [False, True])
+@pytest.mark.parametrize('name', ['memory_add', 'send_reminder'])
+@pytest.mark.parametrize('prefix', [[], [think(), read()],
+    [think(), add('already saved', 'first')],
+    [think(), response(call('memory_read', {}, 'bad-read'))]])
+def test_missing_think_receipt_explains_recovery_without_phase_change(
+        receipt_only, name, prefix):
+    a = make(*prefix, response(call(name, {'content': 'not executed'}, 'blocked')),
+             think(ident='fresh'), response(call(name, {'content': 'recovered'}, 'retry')),
+             done(), receipt_only_continuation=receipt_only)
+    result = run(a)
+    recovery_request = a.llm.calls[len(prefix) + 1]
+    receipt = receipts(recovery_request)[-1]
+    assert receipt['success'] is False and receipt['memory_id'] is None
+    assert f'{name} was not executed' in receipt['error']
+    assert 'fresh, successful standalone think' in receipt['error']
+    assert 'after your latest read or other tool operation' in receipt['error']
+    assert f'retry {name} in a separate response if still needed' in receipt['error']
+    assert 'tool unavailable in this stage' not in receipt['error']
+    assert 'not executed' not in str(a.memory.to_dict())
+    assert 'not executed' not in (result.context_for_action or '')
+    assert [op.success for op in result.operations][-3:] == [False, True, True]
+    if name == 'memory_add':
+        assert sum(e.content == 'recovered' for e in a.memory.knowledge) == 1
+    else:
+        assert result.context_for_action == 'recovered'
+
+
+def test_unknown_tool_is_not_misreported_as_missing_think():
+    a = make(response(call('code_run', {}, 'unknown')), done(),
+             receipt_only_continuation=True)
+    result = run(a)
+    receipt = receipts(a.llm.calls[1])[-1]
+    assert receipt['error'].startswith('unsupported tool; available tools:')
+    assert 'think' in receipt['error'] and 'memory_read' in receipt['error']
+    assert not result.operations[0].success and not result.should_inject
+    assert not a.memory.knowledge
+
+
 @pytest.mark.parametrize('args', [{}, {'thought': ''}, {'thought': '  '},
                                  {'thought': None}, {'thought': 42},
                                  {'thought': 'x', 'extra': True}])

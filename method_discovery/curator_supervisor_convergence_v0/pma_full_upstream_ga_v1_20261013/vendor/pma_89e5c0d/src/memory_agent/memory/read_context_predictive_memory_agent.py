@@ -357,6 +357,15 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                 if batch_error:
                     raise ValueError(batch_error)
                 if allowed_tools is not None and name not in allowed_tools:
+                    if getattr(self, "_think_buffer", False) and name in {"send_reminder", "memory_add"}:
+                        raise ValueError(
+                            f"{name} was not executed: a fresh, successful standalone think is required. "
+                            "Call think alone after your latest read or other tool operation, then "
+                            f"retry {name} in a separate response if still needed. "
+                            "This is a missing prerequisite, not a change of task phase.")
+                    available = [tool["function"]["name"] for tool in self.get_tools_schema()]
+                    if name not in available:
+                        raise ValueError("unsupported tool; available tools: " + ", ".join(available))
                     raise ValueError("tool unavailable in this stage; allowed: " + ", ".join(sorted(allowed_tools)))
                 if name == "memory_read":
                     if set(args) != {"bank_id"} or args["bank_id"] != "knowledge":

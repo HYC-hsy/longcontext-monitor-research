@@ -2,6 +2,7 @@
 
 import asyncio
 import ast
+from contextvars import ContextVar
 import hashlib
 import json
 import os
@@ -32,7 +33,7 @@ def audit_hook():
 
 def test_wire_audit_preserves_request_response_and_correlates_continuations(tmp_path):
     original_send = httpx.AsyncClient.send
-    current_call = {"value": None}
+    current_call = {"value": None, "capture_context": ContextVar('test_capture_scope', default=None)}
     received = []
     secret = "private-credential-do-not-log"
     body = {
@@ -94,7 +95,7 @@ def test_wire_audit_records_transport_error_without_swallowing_it(tmp_path):
         raise httpx.ConnectError("synthetic connection failure")
 
     try:
-        audit_hook()(tmp_path, {"value": 4})
+        audit_hook()(tmp_path, {"value": 4, "capture_context": ContextVar('test_capture_scope', default=None)})
 
         async def run():
             async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
