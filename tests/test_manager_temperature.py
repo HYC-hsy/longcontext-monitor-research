@@ -84,7 +84,7 @@ def test_construct_requests_and_retry_keep_temperature_only_for_manager(
     assert all(req['max_tokens'] == 8192 for req in seen)
     assert all('tool_choice' not in req for req in seen)  # no forced selection
     assert all({t['function']['name'] for t in req['tools']} ==
-               {'memory_read','memory_add','send_reminder'} for req in seen)
+               {'memory_read','think'} for req in seen)  # this script never grants a write permit
     assert host._llm.calls == 0 and p == original
     assert result.termination == 'wake_no_tool'
     assert host._memory_llm._temperature == requested

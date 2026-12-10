@@ -42,6 +42,7 @@ def append_private_audit(path: Path, row: dict) -> None:
 def install_http_wire_audit(archive: Path, current_call: dict,
                             sidecar: ResponseSidecar | None = None) -> None:
     """Record only safe final HTTP fields; forward the request unchanged."""
+    from manager_request_audit import wire_request
     original_send = httpx.AsyncClient.send
     request_index = 0
     attempts_by_call = {}
@@ -61,11 +62,13 @@ def install_http_wire_audit(archive: Path, current_call: dict,
             "route_kind": "anthropic_messages" if request.url.path.endswith("/messages")
                           else "other_http_request",
             "api_version": request.headers.get("anthropic-version"),
+            "request_sent": False,
         }
         scope = current_call['capture_context'].get()
         capture_scope = (scope if scope is not None
                          and scope['owner_task'] is asyncio.current_task()
                          and row['route_kind'] == 'anthropic_messages' else None)
+        body = None
         try:
             body = json.loads(request.content)
             if not isinstance(body, dict):
@@ -92,6 +95,25 @@ def install_http_wire_audit(archive: Path, current_call: dict,
             })
         except Exception as exc:
             row["body_parse_error_type"] = type(exc).__name__
+        expected = capture_scope.get('expected_request') if capture_scope is not None else None
+        row['request_check_status'] = 'not_scoped'
+        if expected is not None:
+            row['expected_request'] = expected
+            try:
+                actual = wire_request(body)
+                row['actual_request'] = actual
+                mismatches = [k for k in expected if actual[k] != expected[k]]
+                if not expected['system_present']:
+                    mismatches.append('required_system')
+                row['request_mismatch_fields'] = mismatches
+                row['request_check_status'] = 'mismatch' if mismatches else 'matched'
+            except Exception as exc:
+                row['request_check_status'] = 'uncheckable'
+                row['request_check_error_type'] = type(exc).__name__
+            if row['request_check_status'] != 'matched':
+                row.update(transport_error_type='PMAAuditIntegrityError', ended_epoch=time.time())
+                append_private_audit(archive / 'memory_http_wire.jsonl', row)
+                raise PMAAuditIntegrityError('manager outbound request differs from its audited input')
         capture_row = None
         if capture_scope is not None and isinstance(row.get('model'), str):
             sequence = capture_scope['call_sequence']
@@ -101,6 +123,7 @@ def install_http_wire_audit(archive: Path, current_call: dict,
                            'request_index': request_index,
                            'attempt_in_call': capture_attempts_by_call[sequence]}
         try:
+            row['request_sent'] = True
             response = await original_send(client, request, *args, **kwargs)
         except BaseException as exc:
             row.update({"transport_error_type": type(exc).__name__,
@@ -132,6 +155,7 @@ def install_http_wire_audit(archive: Path, current_call: dict,
 
 def install_transport_audit(agent, archive: Path) -> None:
     """Observe actual model calls and tool receipts without adding requests."""
+    from manager_request_audit import expected_request
     original = agent._memory_llm.call
     calls = 0
     current_call = {"value": None, "wake": None,
@@ -140,6 +164,26 @@ def install_transport_audit(agent, archive: Path) -> None:
         append_private_audit(archive / "memory_retry_attempts.jsonl",
                              {"call_sequence": calls, **row})
     agent._memory_llm._pma_retry_observer = retry_observer
+
+    def response_metadata(response):
+        provider_usage = getattr(response, 'provider_usage', None)
+        adapter_usage = getattr(response, 'usage', None)
+        # Preserve the Responses API shape; Harbor exposes a UsageInfo object.
+        # Adapter costs are estimates, never independently verified billing.
+        if provider_usage is not None:
+            usage, source = provider_usage, 'provider_usage'
+        elif adapter_usage is not None:
+            usage = {key: getattr(adapter_usage, key, None) for key in
+                     ('prompt_tokens', 'completion_tokens', 'cache_tokens')}
+            source = 'harbor_usage'
+        else:
+            usage, source = None, None
+        estimate = getattr(adapter_usage, 'cost_usd', None)
+        return {'response_id': getattr(response, 'response_id', None),
+                'actual_model': getattr(response, 'actual_model', None),
+                'usage': usage, 'usage_source': source,
+                'estimated_cost_usd': estimate if estimate is not None and estimate > 0 else None,
+                'billed_cost_usd': None}
 
     async def audited_call(*, prompt, system, tools=None, message_history=None):
         nonlocal calls
@@ -175,7 +219,10 @@ def install_transport_audit(agent, archive: Path) -> None:
             "cycle_step": getattr(candidate_agent, '_step', None), "call_sequence": calls})
         capture_token = current_call['capture_context'].set({
             'owner_task': asyncio.current_task(), 'call_sequence': calls,
-            'wake': current_call['wake']})
+            'wake': current_call['wake'],
+            'expected_request': expected_request(system, message_history, prompt, tools)
+                if getattr(agent, '_research_candidate', None) == 'pma_predictive_read_context_v1'
+                else None})
         try:
             kwargs = {"prompt": prompt, "system": system, "tools": tools}
             if message_history is not None:
@@ -196,10 +243,7 @@ def install_transport_audit(agent, archive: Path) -> None:
                 'phase': phase, 'call_sequence': calls,
                 'content': getattr(response, 'content', None),
                 'tool_calls': native_calls,
-                'response_id': getattr(response, 'response_id', None),
-                'actual_model': getattr(response, 'actual_model',
-                                        getattr(response, 'model_name', None)),
-                'usage': getattr(response, 'provider_usage', None),
+                **response_metadata(response),
                 'completed_epoch': time.time()})
             effective = getattr(agent._memory_llm, 'last_effective_request', None)
             if effective is not None:
@@ -342,6 +386,16 @@ async def serve(args: argparse.Namespace) -> None:
                     return LLMResponse(content='Read existing memory.', tool_calls=[SimpleNamespace(
                         id=f'offline-read-{read_context_fake_calls}', function=SimpleNamespace(
                             name='memory_read', arguments={'bank_id': 'knowledge'}))])
+                needs_output = (not any(op.action == 'send_reminder' and op.success
+                                        for op in manager._phase1_operations) or
+                    (getattr(args, 'fake_memory_update', False) and not any(
+                        op.action == 'add' and op.success for op in manager._phase1_operations)))
+                last = manager._phase1_operations[-1]
+                if (needs_output and manager._think_buffer and
+                        not (last.action == 'think' and last.success)):
+                    return LLMResponse(content='', tool_calls=[SimpleNamespace(
+                        id=f'offline-think-{read_context_fake_calls}', function=SimpleNamespace(
+                            name='think', arguments={'thought': 'Synthetic protocol fixture note.'}))])
                 if not any(op.action == 'send_reminder' and op.success for op in manager._phase1_operations):
                     return LLMResponse(content='The synthetic result is relevant.', tool_calls=[SimpleNamespace(
                         id=f'offline-remind-{read_context_fake_calls}', function=SimpleNamespace(

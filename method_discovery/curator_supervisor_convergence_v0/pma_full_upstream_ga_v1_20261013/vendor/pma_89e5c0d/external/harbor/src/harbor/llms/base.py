@@ -27,6 +27,8 @@ class LLMResponse:
     logprobs: list[float] | None = None
     tool_calls: list[Any] | None = None
     thinking_blocks: list[dict[str, Any]] | None = None
+    response_id: str | None = None
+    actual_model: str | None = None
 
 
 class ContextLengthExceededError(Exception):

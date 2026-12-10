@@ -19,6 +19,8 @@ VENDOR_FILES = (
     'vendor/pma_89e5c0d/src/memory_agent/memory/universal_memory.py',
 )
 SOURCE_FILES = tuple(dict.fromkeys(V3_SOURCE_FILES + (
+    'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/'
+    'manager_request_audit.py',
     'experiment_runner/__main__.py',
     'experiment_runner/evaluation_cache.py',
     'experiment_runner/runtime_reuse.py',

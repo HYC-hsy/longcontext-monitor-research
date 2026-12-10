@@ -1,7 +1,9 @@
 """Receipt-only continuation through the real host and provider translator, offline."""
 import asyncio
 import copy
+import json
 
+import httpx
 import pytest
 
 from memory_agent.memory.read_context_predictive_memory_agent import PUBLIC_FORECAST_REMINDER
@@ -22,6 +24,7 @@ def text(content):
 def test_full_system_history_and_receipts_survive_every_request(
         tmp_path, monkeypatch, retry_receipt):
     from episode import construct_upstream
+    from worker_main import install_transport_audit, install_http_wire_audit
     from harbor.llms import lite_llm
     from litellm.llms.anthropic.chat.transformation import AnthropicConfig
     import claude_memory_retry
@@ -31,6 +34,17 @@ def test_full_system_history_and_receipts_survive_every_request(
     host = construct_upstream(tmp_path / 'agent', research_candidate=READ_CONTEXT,
         memory_profile=manager_profile)
     manager = host._memory_agent
+    audit = tmp_path / 'audit'
+    audit.mkdir()
+    scope = install_transport_audit(host, audit)
+    # Register the original for restoration before the production hook wraps it.
+    monkeypatch.setattr(httpx.AsyncClient, 'send', httpx.AsyncClient.send)
+    install_http_wire_audit(audit, scope)
+    sent = []
+
+    def handle(request):
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={'ok': True})
     assert manager._receipt_only_continuation
     replies = iter([
         {'content': '', 'tool_calls': [call('memory_read', {'bank_id': 'knowledge'}, 'r1')]},
@@ -82,6 +96,8 @@ def test_full_system_history_and_receipts_survive_every_request(
                 'max_tokens': 8192, 'thinking': {'type': 'adaptive'}, 'tools': mapped_tools},
             litellm_params={}, headers={})
         bodies.append(body)
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            await client.post('https://example.invalid/v1/messages', json=body)
         assert text(body['system']) == request['system']
         assert {tool['name'] for tool in body['tools']} == {
             tool['function']['name'] for tool in request['tools']}
@@ -127,6 +143,10 @@ def test_full_system_history_and_receipts_survive_every_request(
     if retry_receipt:
         assert completions[1] == completions[2] and bodies[1] == bodies[2]
     assert host._llm.calls == 0
+    audit_rows = [json.loads(line) for line in (audit/'memory_http_wire.jsonl').read_text().splitlines()]
+    assert len(audit_rows) == len(bodies) == len(sent)
+    assert all(row['request_check_status'] == 'matched' and row['request_sent'] for row in audit_rows)
+    assert all(row['expected_request'] == row['actual_request'] for row in audit_rows)
 
 
 @pytest.mark.parametrize('system', [None, '', ' \n '])

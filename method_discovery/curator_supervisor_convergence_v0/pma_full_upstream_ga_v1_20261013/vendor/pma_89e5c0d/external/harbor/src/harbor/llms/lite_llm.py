@@ -473,6 +473,8 @@ class LiteLLM(BaseLLM):
             logprobs=logprobs,
             tool_calls=tool_calls,
             thinking_blocks=thinking_blocks,
+            response_id=response.get("id"),
+            actual_model=response.get("model"),
         )
 
     def _extract_token_ids(self, response) -> tuple[list[int] | None, list[int] | None]:

@@ -39,6 +39,7 @@ async def verify(payload_root):
     from harbor.llms import lite_llm
     from litellm.llms.anthropic.chat.transformation import AnthropicConfig
     from pma_model_profile import READ_CONTEXT
+    from manager_request_audit import expected_request, wire_request
 
     files = sorted(payload_root.rglob('memory_payload.jsonl'))
     if not files:
@@ -68,6 +69,8 @@ async def verify(payload_root):
                             'thinking': {'type': 'adaptive'}, 'tools': tools},
                         litellm_params={}, headers={})
                     assert text(body['system']) == p['system']
+                    assert wire_request(body) == expected_request(
+                        p['system'], p['message_history'], p['prompt'], p['tools'])
                     expected = [(m['tool_call_id'], m['content'])
                         for m in p['message_history'] if m['role'] == 'tool']
                     actual = [(b['tool_use_id'], text(b['content']))
@@ -82,7 +85,8 @@ async def verify(payload_root):
                     rows.append({'call_sequence': p['call_sequence'], 'wake': p['cycle_step'],
                         'receipt_only': p['prompt'] is None, 'full_system_preserved': True,
                         'system_sha256': hashlib.sha256(p['system'].encode()).hexdigest(),
-                        'receipts_preserved': True, 'tools_preserved': True})
+                        'receipts_preserved': True, 'tools_preserved': True,
+                        'visible_request_matched': True})
                     raise Captured()
 
                 with patch.object(lite_llm.litellm, 'acompletion', capture):

@@ -1,0 +1,90 @@
+"""Actual worker, spool and delivery lifecycle; synthetic manager, no provider."""
+import asyncio
+import hashlib
+import json
+import time
+from types import SimpleNamespace
+
+import pytest
+
+from event_spool import EventClient
+from pma_model_profile import READ_CONTEXT
+from test_manager_temperature import profile
+from test_predictive_tool_recovery import block_network  # noqa: F401
+from worker_main import serve
+
+
+@pytest.mark.parametrize('save', [False, True])
+def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save):
+    requests, responses = tmp_path / 'spool' / 'requests', tmp_path / 'spool' / 'responses'
+    requests.mkdir(parents=True)
+    responses.mkdir()
+    private = tmp_path / 'private'
+    profile_path = tmp_path / 'synthetic-profile.json'
+    encoded = json.dumps({'pma_model': profile()}).encode()
+    profile_path.write_bytes(encoded)
+    monkeypatch.setenv('PMA_MEMORY_PROFILE_FILE', str(profile_path))
+    monkeypatch.setenv('PMA_MEMORY_PROFILE_SHA256', hashlib.sha256(encoded).hexdigest())
+    args = SimpleNamespace(run_id='synthetic', task_id='synthetic', private_root=str(private),
+        requests=str(requests), responses=str(responses), deadline_epoch=time.time()+30,
+        research_candidate=READ_CONTEXT, pma_batch_rounds=4, fake_memory=True,
+        fake_memory_update=save)
+
+    async def exercise():
+        monkeypatch.setattr(asyncio.get_running_loop(), 'add_signal_handler', lambda *a: None)
+        worker = asyncio.create_task(serve(args))
+        client = EventClient(requests, responses, args.run_id, args.task_id,
+                             deadline_monotonic=time.monotonic()+25,
+                             worker_exit=private/'worker_exit.json')
+        async def exchange(kind, **fields):
+            return await asyncio.to_thread(client.exchange, kind, **fields)
+        try:
+            for _ in range(500):
+                if (private/'worker_ready.json').exists():
+                    break
+                if worker.done():
+                    await worker
+                await asyncio.sleep(.01)
+            else:
+                pytest.fail('Worker did not become ready')
+            start = await exchange('task_start', initial_user_content='Synthetic original task',
+                                   trajectory_schema='public-task-trajectory-v1')
+            assert start['triggered']
+            for i in range(1, 6):
+                delivery = await exchange('before_actor_call', actor_attempt=i)
+                assert (delivery['status'] == 'reminder') == (i in (1, 5))
+                if i in (1, 5):
+                    assert delivery['reminder'].count('Synthetic public result remains available.') == 1
+                    assert delivery['delivery'] == 'returned_not_confirmed_in_ga_request'
+                step = await exchange('actor_step', actor_attempt=i, step_status='normal',
+                    trajectory={'schema': 'public-task-trajectory-v1', 'round': i, 'events': [
+                        {'event_id': f'{i}-input', 'sequence': 1, 'kind': 'input',
+                         'payload': {'content': 'Synthetic input'}},
+                        {'event_id': f'{i}-assistant', 'sequence': 2, 'kind': 'assistant',
+                         'payload': {'content': 'Synthetic result', 'tool_call_ids': []}},
+                        {'event_id': f'{i}-status', 'sequence': 3, 'kind': 'round_status',
+                         'payload': {'status': 'normal'}}]})
+                assert step['triggered'] == (i == 4)
+            end = await exchange('task_end', terminal={'result': 'synthetic_complete'})
+            assert end['status'] == 'saved' and end['unprocessed_tail_steps'] == 1
+            await asyncio.wait_for(worker, 5)
+        finally:
+            if not worker.done():
+                worker.cancel()
+                await asyncio.gather(worker, return_exceptions=True)
+
+    asyncio.run(exercise())
+    cycle_path = next(private.rglob('memory_cycle.jsonl'))
+    cycles = [json.loads(x) for x in cycle_path.read_text().splitlines()]
+    assert len(cycles) == 2
+    assert all(c['outcome'] == 'wake_no_tool' for c in cycles)
+    receipts = [b for line in next(private.rglob('memory_tool_results.jsonl')).read_text().splitlines()
+                for b in json.loads(line)['tool_results']]
+    ops = [json.loads(b['content']) for b in receipts]
+    expected = ['read', 'think', 'send_reminder'] + (['think', 'add'] if save else [])
+    assert [o['action'] for o in ops] == expected * 2
+    assert all(o['success'] for o in ops)
+    assert all(o['status'] == 'recorded' and o['delivered'] is False
+               for o in ops if o['action'] == 'send_reminder')
+    visible = json.loads((responses/'knowledge'/'memory.json').read_text())
+    assert len(visible['knowledge']) == (2 if save else 0)
