@@ -103,7 +103,7 @@ def install_http_wire_audit(archive: Path, current_call: dict,
         if expected is not None:
             row['expected_request'] = expected
             try:
-                actual = wire_request(body)
+                actual = wire_request(body, expected.get('generation_parameters'))
                 row['actual_request'] = actual
                 mismatches = [k for k in expected if actual[k] != expected[k]]
                 if not expected['system_present']:
@@ -232,7 +232,8 @@ def install_transport_audit(agent, archive: Path) -> None:
             'owner_task': asyncio.current_task(), 'call_sequence': calls,
             'wake': current_call['wake'],
             'context_budget': context_budget,
-            'expected_request': expected_request(system, message_history, prompt, tools)
+            'expected_request': expected_request(system, message_history, prompt, tools,
+                getattr(agent._memory_llm, 'generation_parameters', None))
                 if getattr(agent, '_research_candidate', None) == 'pma_predictive_read_context_v1'
                 else None})
         try:

@@ -46,7 +46,7 @@ def _source_identity(value: str) -> str:
     return value.replace('\\', '/').lower().replace('/run/desktop/mnt/host/', '').replace(':', '')
 
 
-def _docker_top_pids(output: str) -> set[str]:
+def _docker_top_pids(output: str, *, live_only=False) -> set[str]:
     lines = output.splitlines()
     if not lines:
         raise RuntimeError('docker top returned no process header')
@@ -54,11 +54,19 @@ def _docker_top_pids(output: str) -> set[str]:
     if 'PID' not in columns:
         raise RuntimeError('docker top PID column unavailable')
     index = columns.index('PID')
+    if live_only and 'STAT' not in columns:
+        raise RuntimeError('docker top STAT column unavailable')
+    state_index = columns.index('STAT') if live_only else None
     pids = set()
     for row in lines[1:]:
         cells = row.split()
         if len(cells) <= index or not cells[index].isdigit():
             raise RuntimeError('docker top process row malformed')
+        if state_index is not None:
+            if len(cells) <= state_index:
+                raise RuntimeError('docker top process state unavailable')
+            if cells[state_index].startswith('Z'):
+                continue  # Exited zombies cannot modify artifacts; keep them in the raw receipt.
         pids.add(cells[index])
     return pids
 
@@ -582,7 +590,8 @@ class NativeSharedTrialHooks(PMATrialHooks):
             observed[(row['pid'], row['start_ticks'])] = row
         if not observed or not any(row['kind'] == 'transport' for row in observed.values()):
             raise RuntimeError('trusted GA control registration incomplete')
-        top = await asyncio.to_thread(subprocess.run, ['docker', 'top', self.container_id],
+        top = await asyncio.to_thread(subprocess.run,
+                                      ['docker', 'top', self.container_id, '-eo', 'pid,stat,args'],
                                       text=True, capture_output=True, timeout=30)
         first_top = top.stdout
         active = await asyncio.to_thread(scan_control_processes,
@@ -607,7 +616,7 @@ class NativeSharedTrialHooks(PMATrialHooks):
         if 'registered_alive' in probe_before.values():
             await asyncio.sleep(2)
             top = await asyncio.to_thread(subprocess.run,
-                ['docker', 'top', self.container_id], text=True,
+                ['docker', 'top', self.container_id, '-eo', 'pid,stat,args'], text=True,
                 capture_output=True, timeout=30)
         final_control = await asyncio.to_thread(scan_control_processes,
                                                 self.container_id, self._control_python,
@@ -615,6 +624,8 @@ class NativeSharedTrialHooks(PMATrialHooks):
         probe_after = {str(row['pid']): await asyncio.to_thread(
             probe_registered, self.container_id, self._control_python, row)
             for row in observed.values()}
+        remaining_pids = (sorted(_docker_top_pids(top.stdout, live_only=True) - self.baseline_pids)
+                          if top.returncode == 0 else None)
         _atomic(self.archive / 'writer_termination_check.json', {
             'run_id': self.spec['run_id'], 'before': first_top,
             'after': top.stdout, 'docker_top_return_code': top.returncode,
@@ -622,7 +633,9 @@ class NativeSharedTrialHooks(PMATrialHooks):
             'registered_probe_before': probe_before,
             'registered_probe_after': probe_after,
             'control_remaining': final_control['processes'],
-            'task_owned_pids_preserved': sorted(_docker_top_pids(top.stdout) - self.baseline_pids)
+            'task_owned_pids_preserved': remaining_pids,
+            'task_owned_zombie_pids': sorted(_docker_top_pids(top.stdout) -
+                _docker_top_pids(top.stdout, live_only=True) - self.baseline_pids)
                 if top.returncode == 0 else None})
         if (top.returncode or final_control['pid_namespace'] != self._control_namespace or
                 final_control['processes'] or
@@ -634,7 +647,7 @@ class NativeSharedTrialHooks(PMATrialHooks):
             'gateway_container_id': gateway_ids[0],
             'pma_finalization': clearance.get('pma_finalization'),
             'pma_worker_return_code': clearance.get('worker_return_code'),
-            'control_processes_stopped': True, 'writers_stopped': True,
+            'control_processes_stopped': True, 'writers_stopped': remaining_pids == [],
             'docker_top': top.stdout,
             'baseline_pids': sorted(self.baseline_pids),
             'agent_result_metadata': str(getattr(self.trial.result, 'agent_result', None)),

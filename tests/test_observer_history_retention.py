@@ -182,7 +182,9 @@ def test_real_http_body_preserves_oversize_current_batch_and_native_history(prov
             from litellm.llms.anthropic.chat import handler as anthropic_handler
             from litellm.llms.anthropic.chat.transformation import AnthropicConfig
             from litellm.llms.custom_httpx.http_handler import AsyncHTTPHandler
-            client = AsyncHTTPHandler(transport=transport)
+            client = AsyncHTTPHandler()
+            await client.client.aclose()
+            client.client = httpx.AsyncClient(transport=transport)
             async def provider_completion(**kwargs):
                 config = AnthropicConfig()
                 options = {'max_tokens': 8192, 'thinking': {'type': 'adaptive'}}

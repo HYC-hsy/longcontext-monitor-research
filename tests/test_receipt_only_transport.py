@@ -86,7 +86,8 @@ def test_full_system_history_and_receipts_survive_every_request(
         assert kwargs['temperature'] == 1
         assert kwargs['model'] == 'anthropic/claude-opus-5-5'
         assert kwargs['thinking'] == {'type': 'adaptive'}
-        assert kwargs['reasoning_effort'] == 'high'
+        assert kwargs['output_config'] == {'effort': 'high'}
+        assert kwargs['reasoning_effort'] is None
         assert 'tool_choice' not in kwargs
 
         config = AnthropicConfig()
@@ -95,6 +96,7 @@ def test_full_system_history_and_receipts_survive_every_request(
             messages=copy.deepcopy(kwargs['messages']), optional_params={
                 'max_tokens': 8192, 'thinking': {'type': 'adaptive'}, 'tools': mapped_tools},
             litellm_params={}, headers={})
+        body.update(output_config=kwargs['output_config'], temperature=kwargs['temperature'])
         bodies.append(body)
         async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
             await client.post('https://example.invalid/v1/messages', json=body)

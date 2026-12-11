@@ -78,9 +78,10 @@ def test_construct_requests_and_retry_keep_temperature_only_for_manager(
     result = run(host._memory_agent)
     assert len(seen) == 3
     assert all(req['temperature'] == requested for req in seen)
-    assert all(req['drop_params'] is True for req in seen)  # existing SDK policy, not changed
-    assert all(req['thinking'] == {'type':'adaptive'} for req in seen)
-    assert all(req['reasoning_effort'] == 'high' for req in seen)
+    assert all(req['drop_params'] is False for req in seen)
+    assert all(req['thinking'] == {'type': 'adaptive'} for req in seen)
+    assert all(req['output_config'] == {'effort': 'high'} for req in seen)
+    assert all(req['reasoning_effort'] is None for req in seen)
     assert all(req['max_tokens'] == 8192 for req in seen)
     assert all('tool_choice' not in req for req in seen)  # no forced selection
     assert all({t['function']['name'] for t in req['tools']} ==

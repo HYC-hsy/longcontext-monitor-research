@@ -13,7 +13,7 @@ class ClaudeManagerLLM(LiteLLM):
             raise ValueError('unsupported Claude continuation mode')
         super().__init__(model_name=profile['provider'] + '/' + profile['model'],
             api_base=profile['apibase'], api_key=profile['apikey'], temperature=temperature,
-            max_thinking_tokens=None, reasoning_effort=profile['reasoning_effort'])
+            max_thinking_tokens=None, reasoning_effort=None)
         self.profile = dict(profile)
         self.context_window_tokens = profile.get('model_context_window')
         self.output_limit_tokens = profile['max_tokens']
@@ -24,9 +24,20 @@ class ClaudeManagerLLM(LiteLLM):
         self.continuation_mode = continuation_mode
         self.explicit_temperature = explicit_temperature
 
+    @property
+    def generation_parameters(self):
+        """Native Messages fields; do not infer capabilities from SDK model aliases."""
+        return {'model': self.profile['model'], 'temperature': self._temperature,
+                'max_tokens': self.profile['max_tokens'],
+                'thinking': {'type': self.profile.get('thinking_type', 'adaptive')},
+                'output_config': {'effort': self.profile['reasoning_effort']}}
+
     async def call(self, *, prompt, system, tools=None, message_history=None):
+        parameters = self.generation_parameters
         request = dict(prompt=prompt, system=system, tools=tools,
-                       max_tokens=self.profile['max_tokens'], thinking={'type': 'adaptive'},
+                       max_tokens=parameters['max_tokens'], drop_params=False,
+                       thinking=parameters['thinking'], output_config=parameters['output_config'],
+                       allowed_openai_params=['thinking'],
                        timeout=self.profile['read_timeout'])
         if prompt is None:
             if (self.continuation_mode != 'receipt_only' or not message_history

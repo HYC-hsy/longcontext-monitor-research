@@ -1,4 +1,4 @@
-import sys, os, re, json, time, threading, importlib, webbrowser
+import sys, os, re, json, time, threading, importlib, webbrowser, signal
 from datetime import datetime
 from pathlib import Path
 import tempfile, traceback, subprocess, itertools, collections, difflib, shutil
@@ -14,14 +14,28 @@ def safe_print(*args, **kwargs):
     try: print(*args, **kwargs)
     except: pass
 
+def _stop_code_process(process):
+    """Stop only this command's process group/tree, then reap its direct child."""
+    if os.name == 'nt':
+        stopped = subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
+                                 capture_output=True, timeout=10)
+        if stopped.returncode and process.poll() is None:
+            raise RuntimeError('Unable to stop code_run process tree')
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.wait(timeout=10)
+
 def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop_signal=None, maxlen=10000, myprint=safe_print):
     """代码执行器
     python: 运行复杂的 .py 脚本（文件模式）
     powershell/bash: 运行单行指令（命令模式）
     优先使用python，仅在必要系统操作时使用powershell"""
+    cwd = cwd or os.path.join(script_dir, 'temp'); tmp_path = None
     preview = (code[:60].replace('\n', ' ') + '...') if len(code) > 60 else code.strip()
     yield f"[Action] Running {code_type} in {os.path.basename(cwd)}: {preview}\n"
-    cwd = cwd or os.path.join(script_dir, 'temp'); tmp_path = None
     if code_type in ["python", "py"]:
         tmp_file = tempfile.NamedTemporaryFile(suffix=".ai.py", delete=False, mode='w', encoding='utf-8', dir=code_cwd)
         cr_header = os.path.join(script_dir, 'assets', 'code_run_header.py')
@@ -45,6 +59,9 @@ def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop
         startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
         startupinfo.wShowWindow = 0 # SW_HIDE
     full_stdout = []
+    process = None
+    t = None
+    interrupted = False
 
     def stream_reader(proc, logs):
         try:
@@ -59,16 +76,18 @@ def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop
         process = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             bufsize=0, cwd=cwd, startupinfo=startupinfo,
+            start_new_session=os.name != 'nt',
             creationflags=0x08000000 if os.name == 'nt' else 0
         )
-        start_t = time.time()
+        start_t = time.monotonic()
         t = threading.Thread(target=stream_reader, args=(process, full_stdout), daemon=True)
         t.start()
 
-        while t.is_alive():
-            istimeout = time.time() - start_t > timeout
+        while process.poll() is None or t.is_alive():
+            istimeout = time.monotonic() - start_t > timeout
             if istimeout or stop_signal:
-                process.kill()
+                interrupted = True
+                _stop_code_process(process)
                 myprint("[Debug] Process killed due to timeout or stop signal.")
                 if istimeout: full_stdout.append("\n[Timeout Error] 超时强制终止")
                 else: full_stdout.append("\n[Stopped] 用户强制终止")
@@ -79,8 +98,8 @@ def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop
         exit_code = process.poll()
 
         stdout_str = "".join(full_stdout)
-        status = "success" if exit_code == 0 else "error"
-        status_icon = "✅" if exit_code == 0 else "❌"
+        status = "success" if exit_code == 0 and not interrupted else "error"
+        status_icon = "✅" if status == "success" else "❌"
         if exit_code is None: status_icon = "⏳" 
         output_snippet = smart_format(stdout_str, max_str_len=600, omit_str='\n\n[omitted long output]\n\n')
         output_snippet = re.sub(r'`{4,}', lambda m: m.group(0)[:3] + '\u200b' + m.group(0)[3:], output_snippet)
@@ -92,9 +111,12 @@ def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop
             "exit_code": exit_code
         }
     except Exception as e:
-        if 'process' in locals(): process.kill()
         return {"status": "error", "msg": str(e)}
     finally:
+        if process is not None and (process.poll() is None or (t is not None and t.is_alive())):
+            _stop_code_process(process)
+            if t is not None:
+                t.join(timeout=1)
         if code_type == "python" and tmp_path and os.path.exists(tmp_path): os.remove(tmp_path)
 
 
@@ -531,9 +553,9 @@ class GenericAgentHandler(BaseHandler):
 - **复杂任务经验**（关键坑点/前置条件/重要步骤）→ L3 精简 SOP（只记你被坑得多次重试的核心要点）
 **禁止**：临时变量、具体推理过程、未验证信息、通用常识、你可以轻松复现的细节、只是做了但没有验证的信息
 **操作**：严格遵循提供的L0的记忆更新SOP。先 `file_read` 看现有 → 判断类型 → 最小化更新 → 无新内容跳过，保证对记忆库最小局部修改。\n
-''' + get_global_memory()
+''' + get_global_memory(self.cwd)
         yield "[Info] Start distilling good memory for long-term storage.\n"
-        path = './memory/memory_management_sop.md'
+        path = os.path.join(script_dir, 'memory', 'memory_management_sop.md')
         if os.path.exists(path): result = 'This is L0:\n' + file_read(path, show_linenos=False)
         else: result = "Memory Management SOP not found. Do not update memory."
         return StepOutcome(result, next_prompt=prompt)
@@ -607,7 +629,7 @@ class GenericAgentHandler(BaseHandler):
             next_prompt += f"\n\n[SYSTEM] Turn {turn}. Call update_working_checkpoint to save key context. Stop ineffective retries; if no progress, switch strategy: 1) Probe physical boundaries 2) **Re-read relevant SOPs**"
         elif turn % 25 == 0:
             next_prompt += f"\n\n[SYSTEM] Turn {turn}. Write checkpoints/key findings/tried approaches to a **file** for future reference (not only working_checkpoint!). Avoid losing critical info."
-        elif turn % 10 == 0: next_prompt += get_global_memory()
+        elif turn % 10 == 0: next_prompt += get_global_memory(self.cwd)
 
         if _plan and turn >= 10 and turn % 5 == 0:
             next_prompt = f"[Plan Hint] 正在计划模式。必须 file_read({_plan}) 确认当前步骤，回复开头引用：📌 当前步骤：...\n\n" + next_prompt
@@ -657,15 +679,17 @@ class GenericAgentHandler(BaseHandler):
         for hook in list(getattr(self.parent, '_turn_end_hooks', {}).values()): hook(locals())  # current readonly
         return next_prompt
 
-def get_global_memory():
-    prompt = "\n"
+def get_global_memory(cwd=None):
+    cwd = os.path.abspath(cwd or os.path.join(script_dir, 'temp'))
+    memory_dir = os.path.join(script_dir, 'memory')
+    prompt = f'\ncwd = {cwd} (./)\n'
     try:
         suffix = '_en' if os.environ.get('GA_LANG', '') == 'en' else ''
         with open(os.path.join(script_dir, 'memory/global_mem_insight.txt'), 'r', encoding='utf-8', errors='replace') as f: insight = f.read()
         with open(os.path.join(script_dir, f'assets/insight_fixed_structure{suffix}.txt'), 'r', encoding='utf-8') as f: structure = f.read()
-        prompt += f'cwd = {os.path.join(script_dir, "temp")} (./)\n'
-        prompt += f"\n[Memory] (../memory)\n"
-        prompt += structure + '\n../memory/global_mem_insight.txt:\n'
-        prompt += insight + "\n"
+        structure = structure.replace('../memory', memory_dir).replace('CodeRoot: ../', f'CodeRoot: {script_dir}/')
+        prompt += f"\n[Memory] ({memory_dir})\n"
+        prompt += structure + f'\n{memory_dir}/global_mem_insight.txt:\n'
+        prompt += insight.replace('../memory', memory_dir) + "\n"
     except FileNotFoundError: pass
     return prompt

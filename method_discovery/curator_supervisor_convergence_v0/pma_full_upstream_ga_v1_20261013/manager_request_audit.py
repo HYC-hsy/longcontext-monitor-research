@@ -92,15 +92,21 @@ def _summary(system, messages, tools, *, wire):
             'tool_definitions_sha256': digest(definitions)}
 
 
-def expected_request(system, message_history, prompt, tools):
+def expected_request(system, message_history, prompt, tools, generation_parameters=None):
     messages = list(message_history or [])
     if prompt is not None:
         messages.append({'role': 'user', 'content': prompt})
-    return _summary(system, messages, tools, wire=False)
+    result = _summary(system, messages, tools, wire=False)
+    if generation_parameters is not None:
+        result['generation_parameters'] = generation_parameters
+    return result
 
 
-def wire_request(body):
-    return _summary(body.get('system'), body.get('messages'), body.get('tools'), wire=True)
+def wire_request(body, generation_parameters=None):
+    result = _summary(body.get('system'), body.get('messages'), body.get('tools'), wire=True)
+    if generation_parameters is not None:
+        result['generation_parameters'] = {key: body.get(key) for key in generation_parameters}
+    return result
 
 
 def wire_size(body, encoded_body_bytes):

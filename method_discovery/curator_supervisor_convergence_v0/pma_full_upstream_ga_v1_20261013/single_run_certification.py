@@ -100,6 +100,7 @@ CONTEXT_PREDICTIVE_SOURCE_FILES = tuple(dict.fromkeys(PREDICTIVE_SOURCE_FILES + 
     'vendor/pma_89e5c0d/external/harbor/src/harbor/llms/lite_llm.py',
 )))
 READ_CONTEXT_PREDICTIVE_SOURCE_FILES = CONTEXT_PREDICTIVE_SOURCE_FILES + (
+    'GenericAgent-main/ga.py',
     'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/worker_environment.py',
     'requirements/pma-worker-constraints.txt',
     "method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/"
