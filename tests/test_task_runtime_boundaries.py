@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def runtime_functions(tmp_path):
     source = ROOT/'GenericAgent-main/ga.py'
     names = {'code_run', '_stop_code_process', 'get_global_memory'}
-    nodes = [n for n in ast.parse(source.read_text()).body
+    nodes = [n for n in ast.parse(source.read_text(encoding='utf-8')).body
              if isinstance(n, ast.FunctionDef) and n.name in names]
     assert len(nodes) == len(names)
     namespace = dict(globals(), script_dir=str(tmp_path),
@@ -113,14 +113,15 @@ def test_system_memory_paths_resolve_from_actual_workspace(tmp_path, monkeypatch
     namespace = runtime_functions(code_root)
     namespace['lang_suffix'] = suffix
     source = ROOT/'GenericAgent-main/agentmain.py'
-    node = next(n for n in ast.parse(source.read_text()).body
+    node = next(n for n in ast.parse(source.read_text(encoding='utf-8')).body
                 if isinstance(n, ast.FunctionDef) and n.name == 'get_system_prompt')
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), namespace)
     for rendered in [namespace['get_system_prompt'](str(workspace)),
                      namespace['get_global_memory'](str(workspace))]:
-        assert f'cwd = {workspace} (./)' in rendered
-        assert f'[Memory] ({code_root}/memory)' in rendered
-        assert f'CodeRoot: {code_root}/' in rendered
+        normalized = rendered.replace('\\', '/')
+        assert f'cwd = {workspace} (./)'.replace('\\', '/') in normalized
+        assert f'[Memory] ({code_root / "memory"})'.replace('\\', '/') in normalized
+        assert f'CodeRoot: {code_root}/'.replace('\\', '/') in normalized
         assert '../memory' not in rendered
         utility = rendered.split('Utility: ', 1)[1].splitlines()[0]
         assert (workspace/utility).read_text() == 'pass'
