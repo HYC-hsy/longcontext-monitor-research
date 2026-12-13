@@ -11,6 +11,7 @@ import sys
 import tempfile
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def runtime_functions(tmp_path):
     source = ROOT/'GenericAgent-main/ga.py'
-    names = {'code_run', '_stop_code_process', 'get_global_memory'}
+    names = {'code_run', '_stop_code_process', '_live_session_pids', 'get_global_memory'}
     nodes = [n for n in ast.parse(source.read_text(encoding='utf-8')).body
              if isinstance(n, ast.FunctionDef) and n.name in names]
     assert len(nodes) == len(names)
@@ -86,6 +87,74 @@ def test_interrupted_command_cannot_leave_child_writing(tmp_path, mode):
                     pass
         unrelated.kill()
         unrelated.wait(timeout=5)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX command sessions')
+@pytest.mark.parametrize('exit_code, separate_group, redirect', [
+    pytest.param(None, True, True, id='outer-timeout-nested-group'),
+    pytest.param(124, False, True, id='inner-timeout-closed-pipe'),
+    pytest.param(124, True, True, id='inner-timeout-nested-group'),
+    pytest.param(124, True, False, id='inner-timeout-open-pipe'),
+    pytest.param(0, True, True, id='successful-background-job'),
+])
+def test_command_session_cleanup(tmp_path, exit_code, separate_group, redirect):
+    # Redirected output lets the reader finish before the child. A nested
+    # timeout can put its workers in another group in the same session.
+    child = f"""
+import os, time
+from pathlib import Path
+if {separate_group}:
+    os.setpgid(0, 0)
+Path('ready').touch()
+for _ in range(500):
+    if Path('returned').exists():
+        Path('late-write').touch()
+        break
+    time.sleep(.02)
+"""
+    parent = f"""
+import subprocess, sys, time
+from pathlib import Path
+output = subprocess.DEVNULL if {redirect} else None
+p = subprocess.Popen([sys.executable, '-c', {child!r}], stdout=output, stderr=output)
+while not Path('ready').exists():
+    time.sleep(.01)
+exit_code = {exit_code!r}
+if exit_code is None:
+    p.wait()
+sys.exit(exit_code)
+"""
+    result = consume(runtime_functions(tmp_path)['code_run'](
+        parent, timeout=1 if exit_code is None else 5,
+        cwd=str(tmp_path), code_cwd=str(tmp_path)))
+    (tmp_path/'returned').touch()
+    assert (tmp_path/'ready').exists()
+    if exit_code is None:
+        assert '[Timeout Error]' in result['stdout']
+    else:
+        assert result['exit_code'] == exit_code
+        assert '[Timeout Error]' not in result['stdout']
+    marker = tmp_path/'late-write'
+    for _ in range(50):
+        if marker.exists():
+            break
+        time.sleep(.02)
+    assert marker.exists() == (exit_code == 0)
+
+
+def test_linux_session_scan_skips_unrelated_exited_and_zombie_processes(tmp_path):
+    # Exercise Linux procfs parsing even when the suite is run on macOS/Windows.
+    functions = runtime_functions(tmp_path)
+    functions['sys'] = SimpleNamespace(platform='linux')
+    functions['os'] = SimpleNamespace(
+        listdir=lambda path: ['self', '11', '12', '13', '14'],
+        getsid=lambda pid: 99 if pid == 12 else 10)
+    functions['Path'] = lambda path: tmp_path / path.removeprefix('/proc/')
+    for pid, state in [(11, 'S'), (12, 'R'), (13, 'Z')]:
+        (tmp_path / str(pid)).mkdir()
+        (tmp_path / str(pid) / 'stat').write_bytes(f'{pid} (worker) name) {state} 1 10 10'.encode())
+    # PID 14 has already disappeared.
+    assert list(functions['_live_session_pids'](10)) == [11]
 
 
 @pytest.mark.parametrize('exit_code', [0, 3])

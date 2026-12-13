@@ -14,19 +14,58 @@ def safe_print(*args, **kwargs):
     try: print(*args, **kwargs)
     except: pass
 
+def _live_session_pids(sid):
+    """Find live members even if a nested command changed groups or was orphaned."""
+    if sys.platform == 'linux':
+        # Minimal task images need not have ps.
+        pids = (int(name) for name in os.listdir('/proc') if name.isdigit())
+    else:
+        rows = subprocess.check_output(['/bin/ps', '-A', '-o', 'pid=', '-o', 'stat='], timeout=5)
+        pids = (int(pid) for pid, state in map(bytes.split, rows.splitlines())
+                if not state.startswith(b'Z'))
+    for pid in pids:
+        try:
+            if os.getsid(pid) != sid:
+                continue
+            if sys.platform == 'linux':
+                # The command in parentheses may itself contain spaces or ')'.
+                stat = Path(f'/proc/{pid}/stat').read_bytes()
+                if stat.rsplit(b') ', 1)[1].startswith(b'Z'):
+                    continue
+            yield pid
+        except (FileNotFoundError, ProcessLookupError):
+            continue  # Exited during the scan.
+
+
 def _stop_code_process(process):
-    """Stop only this command's process group/tree, then reap its direct child."""
+    """Stop this command's private session/tree and reap its direct child."""
     if os.name == 'nt':
         stopped = subprocess.run(['taskkill', '/PID', str(process.pid), '/T', '/F'],
                                  capture_output=True, timeout=10)
         if stopped.returncode and process.poll() is None:
             raise RuntimeError('Unable to stop code_run process tree')
-    else:
+        process.wait(timeout=10)
+        return
+
+    # start_new_session makes the command PID its session and initial group ID.
+    if process.returncode is None:
         try:
             os.killpg(process.pid, signal.SIGKILL)
         except ProcessLookupError:
             pass
-    process.wait(timeout=10)
+        process.wait(timeout=10)
+    deadline = time.monotonic() + 5
+    while remaining := list(_live_session_pids(process.pid)):
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f'code_run session {process.pid} still active: {remaining}')
+        for pid in remaining:
+            try:
+                if os.getsid(pid) == process.pid:
+                    os.kill(pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        time.sleep(.05)
+
 
 def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop_signal=None, maxlen=10000, myprint=safe_print):
     """代码执行器
@@ -83,7 +122,15 @@ def code_run(code, code_type="python", timeout=60, cwd=None, code_cwd=None, stop
         t = threading.Thread(target=stream_reader, args=(process, full_stdout), daemon=True)
         t.start()
 
-        while process.poll() is None or t.is_alive():
+        while True:
+            exit_code = process.poll()
+            if exit_code is not None:
+                # An inner timeout may exit first, with or without an open pipe.
+                if exit_code and os.name != 'nt':
+                    _stop_code_process(process)
+                    break
+                if not t.is_alive():
+                    break
             istimeout = time.monotonic() - start_t > timeout
             if istimeout or stop_signal:
                 interrupted = True
