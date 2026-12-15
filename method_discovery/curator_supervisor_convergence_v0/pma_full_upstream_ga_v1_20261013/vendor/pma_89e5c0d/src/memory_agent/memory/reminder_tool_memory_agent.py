@@ -43,8 +43,9 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own. Use it to consider what the available material supports and which differences '
-    'or qualifications would change how the task agent judges the situation if omitted. '
+    'own. Use it to compare the new information with each earlier requirement, '
+    'expectation, or judgment you can now check, and base your choice of what to '
+    'present or save on those comparisons. '
     'After its receipt, organize the content and make that single call in a new response. '
     'You may also use think whenever further consideration is useful.\n'
 )
