@@ -43,8 +43,8 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own. In think, analyze the information and draw inferences to decide what material '
-    'to bring together for the task agent and why. After you receive the tool result, '
+    'own. Use it to identify the available information most likely to change '
+    'your current judgment. After you receive the tool result, '
     'use your note as a guide and return to the selected material itself. Organize it '
     'faithfully around the connections you identified and make that single call in a '
     'new response. '
