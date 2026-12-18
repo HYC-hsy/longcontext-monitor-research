@@ -43,11 +43,12 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own. Use it to distinguish the questions the available material answers from '
-    'related questions it may seem to answer but leaves open. After you receive the '
-    'tool result, return to the selected material and preserve the details that help '
-    'the task agent tell these questions apart. Make that single call in a new '
-    'response. '
+    'own. Use it to anticipate how the task agent will draw on this material to make '
+    'further judgments. Consider which details, if omitted, could make an open '
+    'question seem settled or make it harder for the task agent to revise its judgment '
+    'as new information arrives. After you receive the tool result, return to the '
+    'selected material. Preserve those details and faithfully convey what the material '
+    'establishes and what it leaves open. Make that single call in a new response. '
     'You may also use think whenever further consideration is useful.\n'
 )
 THINK_REMINDER_SYSTEM = REMINDER_TOOL_SYSTEM.replace(
