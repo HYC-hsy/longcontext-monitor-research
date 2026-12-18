@@ -50,10 +50,21 @@ THINK_ACTION_PRINCIPLE = (
     'response. '
     'You may also use think whenever further consideration is useful.\n'
 )
+THINK_USAGE_EXAMPLE = """## Example of using think
+
+Draft 2 needs approval from Lee and Sam. An earlier note says neither has replied. Lee now writes "Approved" and Sam writes "Received". The task agent marks draft 2 approved.
+
+A think note before send_reminder might read "Both have replied, so the earlier note is out of date. Only Lee's reply establishes approval. If the agent were already waiting for Sam's decision, there would be no disconnect."
+The reminder could read "Draft 2 is marked approved. It requires both reviewers' approval. Lee wrote 'Approved' and Sam wrote 'Received'."
+
+A fresh think note before memory_add might read "Eight turns later, 'Approved' from Sam could settle this for draft 2. The same reply from Lee would leave Sam's decision open."
+The memory could read "Draft 2 requires approval from Lee and Sam. Lee approved it. Sam replied 'Received'. These messages leave Sam's decision open."
+
+"""
 THINK_REMINDER_SYSTEM = REMINDER_TOOL_SYSTEM.replace(
     '## Tools\n\n', '## Tools\n\n- think: ' + THINK_TOOL_DESCRIPTION + '\n', 1
 ).replace('## Action Principles\n\n',
-          '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1)
+          THINK_USAGE_EXAMPLE + '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1)
 THINK_TOOL = {
     'type': 'function', 'function': {
         'name': 'think', 'description': THINK_TOOL_DESCRIPTION,

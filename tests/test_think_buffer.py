@@ -8,7 +8,8 @@ import pytest
 
 from memory_agent.memory.context_predictive_memory_agent import PMAPhaseError
 from memory_agent.memory.reminder_tool_memory_agent import (
-    REMINDER_TOOL_SYSTEM, THINK_REMINDER_SYSTEM, ReminderToolMemoryAgent as Agent,
+    REMINDER_TOOL_SYSTEM, THINK_REMINDER_SYSTEM, THINK_USAGE_EXAMPLE,
+    ReminderToolMemoryAgent as Agent,
 )
 from test_predictive_memory_read import Script, call, receipts, response, run
 from test_predictive_tool_recovery import block_network  # noqa: F401
@@ -28,9 +29,11 @@ def names(request):
     return {tool['function']['name'] for tool in request['tools']}
 
 
-def test_prompt_changes_only_two_lines_and_preserves_core_steps():
+def test_prompt_adds_only_think_tool_principle_and_example():
+    assert THINK_REMINDER_SYSTEM.count(THINK_USAGE_EXAMPLE) == 1
+    without_example = THINK_REMINDER_SYSTEM.replace(THINK_USAGE_EXAMPLE, '', 1)
     changes = list(difflib.ndiff(REMINDER_TOOL_SYSTEM.splitlines(),
-                               THINK_REMINDER_SYSTEM.splitlines()))
+                               without_example.splitlines()))
     assert not any(line.startswith('- ') for line in changes)
     additions = [line[2:] for line in changes if line.startswith('+ ')]
     assert len(additions) == 2
