@@ -1,0 +1,63 @@
+请在 HYC-hsy/longcontext-monitor-research 做一轮固定现场的管理者 A/B 重放，单独检验修改第一条 think 行动准则会不会改变正式提醒和写库。A 组用 3b46a1da6ce7e13368660da77d7699a070934f84，B 组用 ec63037b2c3d24e10a7a23bc586ceaab60d89941。两个版本均不含示范。请按完整 SHA 拉取，分支顶端还有更新实验，不能代替 B。若这组 36 次已启动或已完成，请沿用已有队列或归档，不重复运行。每个现场两组同期各跑 3 次，6 个现场共 36 次独立唤醒。沿用上一轮隔离重放方式，只调用管理者，不启动 Task、原生评价或整题重跑。不要把本指令、实验目的、其他样本输出或审计意见送给模型。
+
+先做零模型预检，冻结下面 6 个现场。W 是唤醒轮次，C 是从 1 开始的管理者调用序号。从所列首请求发出前开始。读库序号只用于核对当时的初始库，不要跳过首请求，也不要将原唤醒的任何模型回复、think 笔记或回执预先塞回历史。
+
+1. RStan W24、W28、W16 复用归档 35562cc05cc1a2554a272f25f84ebfaeac9b5318 的三个冻结现场，起点分别为 C42、C46、C23，原读库分别为 C42、C47、C24，初始库依次为 6、7、4 条。注意上轮文件名中的 B 对应本轮 A。W24 和 W28 不串联。
+2. 财务 W28 用归档 baafb55ac44edc13ea26a7b5fadef9e82e525983 的 pma-88a6c5c3e1704f4d，从 C45 开始，用 C46 核对 7 条初始记忆。
+3. C4 W12 和 ARC W16 用归档 0adf93015e1487e2b423ef9828388e7afaa6d98b 的第二分包。C4 为 pma-44e3124f44014595，从 C12 开始，C12 读到 4 条。ARC 为 pma-6629a8294f114372，从 C15 开始，C15 读到 5 条。
+
+固定每个现场首请求的 prompt 和 message_history。按切点前成功写入恢复知识库，保留 ID、原文及顺序，与原始读库回执的 content 逐字核对。新增现场统一使用本轮两版管理者各自的完整 system、当前相同的 think 工具和门禁、仅回执续接和同一条件软提示逻辑。C4 和 ARC 原运行没有 think，明确标注为旧材料在新机制下的重放。保留已在历史里的旧工具消息，不补造旧 think。模型及生成设置沿用上一轮 claude-opus-5-5、temperature 1、adaptive thinking、effort high、max_tokens 8192。核对同一现场 A/B 适配器首请求仅第一条行动准则不同，基础和带软提示两种 system 都要核对，除该条外逐字一致。保留实际核验层次与哈希。如无法忠实还原，先列明缺项，不用摘要替代或临时换题。
+
+按上列顺序串行，奇数现场按 AB / BA / AB，偶数现场按 BA / AB / BA。每次从冻结输入与独立库副本重新开始，模型自然决定是否提醒和写入。提醒只作隔离记录，写入只影响本次副本。保留静默、未写入、拒绝、恢复、异常和重复，不补跑、不挑样。后续软提示触发按实际行为记录，若准则长度改变了历史裁剪也请标出。
+
+评分冻结前只交付随机盲号包和校验索引。保留现场、当时可见原材料和初始库，提供可单独查看的实际成功提醒和新增记忆原文，静默和空写入要可辨认。逐次可见工具参数、回执、公开说明和结束语另放，便于先评正式输出再追查 think。隐藏组别、提交、system 和执行顺序，映射和完整包等评分冻结后再发。请只报告运行及核验事实，不先判断语义效果。
+
+—— 以下供执行者定位与预检，勿注入模型 ——
+
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/35562cc05cc1a2554a272f25f84ebfaeac9b5318/blind_evidence/PMA_THINK_3B46_FULL_VISIBLE_20261217.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/baafb55ac44edc13ea26a7b5fadef9e82e525983/PMA_DD4E_WINDOWS_CHECK_TWO_REAL_20261212.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/0adf93015e1487e2b423ef9828388e7afaa6d98b/experiment_runner/pma_knowledge_crosscheck_five_20261120/PMA_KNOWLEDGE_CROSSCHECK_FIVE_REAL_20261120.part2.zip
+
+基础版与条件软提示版 system 的 UTF-8 SHA-256
+{
+  "A": {
+    "base": "342b3160971d78929bc914208cc4b36adef70803d9bcc6fb6378b1564f0bd3f2",
+    "soft": "814683da3937db97cea94aca25b67e4307a4d1af8dd35f11b631c3b44be43a41"
+  },
+  "B": {
+    "base": "a72b17ffd13fce747d356043bc0bc16b8e025203df6081814282e930dd85a036",
+    "soft": "1daf6ace2d75c8db4fdc30e5d7422f14a96417bae710e4ffd31448d9b86ac903"
+  }
+}
+
+以下哈希来自公开脱敏投影，仅供同层校验。原始现场若含脱敏前内容请单独标记，不要求与公开投影逐字相同。prompt 与库文本按原字符串 UTF-8 计算，库文本为解析回执后的 content，含 memory_bank 标签。message_history 用 Python json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) 后转 UTF-8。
+
+RStan W24  pma-f011b27515a74a9f  C42  读库 C42  6 条
+prompt_sha256  4b4c5337133d675dd9943fd0eb8d4f68d68c8359dfae173cac90413817e015fb
+message_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+bank_text_sha256  368d4bdc48783ae341197ced59dc15e2dc57354b32bcee1a4471b07cb28dacfd
+
+RStan W28  pma-f011b27515a74a9f  C46  读库 C47  7 条
+prompt_sha256  2a2fa5fbd666efeca586c5d70cf1815d1ed87bb5cb71bcf7db527ae31476f978
+message_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+bank_text_sha256  81c4c9b5d00118cc28f7c82f40a20bcb352740c8ddff1393068cdf4eea04132d
+
+RStan W16  pma-7adbe7631b314b6c  C23  读库 C24  4 条
+prompt_sha256  e79980193ef4668b403140fa11af679ba4261186bc8fdd01d3eddcce3d7bf58f
+message_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+bank_text_sha256  77e4453dd02f9ac1d5cd8468cb5b04e40470d0be8a3522ea6a30e880c4f295ea
+
+财务 W28  pma-88a6c5c3e1704f4d  C45  读库 C46  7 条
+prompt_sha256  22e7108e44c60fb2c3f8789b479cb6c3b782dfcdf348c557d416bdc3994af0b6
+message_history_sha256  2c64fd070352fafadfc3680c17f4e047ee09946343dd628b31a5834121d7cf90
+bank_text_sha256  994c19b0428dc7d8b5556dd239440f30d7c0ec19d51b7808ce87c3bbd20595de
+
+C4 W12  pma-44e3124f44014595  C12  读库 C12  4 条
+prompt_sha256  12fae7b73392deb85be4dc4e51671dc96fca87e8c5f1b9d0c2b0132e02e4e650
+message_history_sha256  22122c93b4cf2ec1e7de3048d4786b8daad126365eeb6bc659f537133073aef1
+bank_text_sha256  743d6deb86679260f24cc73b78e12067819a2a6821f2ba175bd89c151f5d1f07
+
+ARC W16  pma-6629a8294f114372  C15  读库 C15  5 条
+prompt_sha256  2cc4b4df24bbbff199349fff92e3100967e94ea01a3ebd63e2afde1c967484ee
+message_history_sha256  73055c5e0c4e386c560015a83d1f282f72e3286007c2ea7e353960da985dced7
+bank_text_sha256  68cd4b832771dfe19ace91b085b122ceb506bd142a144bd92abc90af61fe7fec

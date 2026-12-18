@@ -1,0 +1,50 @@
+请在 HYC-hsy/longcontext-monitor-research 做一次独立的 B/C 固定现场重放，检验在八轮预测中加入信息用途后，选材和实际入库内容是否改变。只调用管理者，不跑 Task 或原生评价。B 固定为 ec63037b2c3d24e10a7a23bc586ceaab60d89941，C 固定为 8f8dfc6f23ee918d4a56a432de388f5dfc7b9fb3。两个版本均不含示范，think 准则完全相同。按提交号拉取，勿以分支最新提交替代。不要把这份实验说明或任何后续材料注入模型。
+
+共三个现场。W 表示 Task 轮次，C 后面跟数字时表示原管理者从 1 开始的调用序号。
+
+1. RStan W12，归档 97e13cf147f38ea62b155cbb7e5e0862c8a81de7，运行 pma-f011b27515a74a9f。从 C20 的首请求开始，原 C21 读库，初始库 3 条。
+2. 财务 W16，归档 baafb55ac44edc13ea26a7b5fadef9e82e525983，运行 pma-88a6c5c3e1704f4d。从 C26 的首请求开始，原 C27 读库，初始库 4 条。
+3. Eigenval W28，归档 0adf93015e1487e2b423ef9828388e7afaa6d98b 的第二分包，运行 pma-2db35916657749d4。从 C37 的首请求开始，原 C37 读库，初始库 12 条。这个现场来自引入 think 之前的历史任务，统一用 B/C 两个新实现承接原材料，并注明这一点。
+
+先做零模型预检。逐场固定原首请求的 prompt 和 message_history，按切点前成功写入重建初始库，保留 ID、内容和顺序，与原读库 content 逐字核对。原读库回执只用于预检。不要预置本次唤醒任何原回复、think、回执、写入或未来轨迹。不能还原时列明缺项，不补造材料或换题。
+
+B/C 分别加载各自完整 system。模型和生成设置沿用上一轮 claude-opus-5-5、temperature 1、adaptive thinking、effort high、max_tokens 8192，工具定义、写前 think 门禁、仅回执续接和条件软提示逻辑保持一致。两组适配器首请求仅允许第二步第一句中有无“届时可能如何使用这些信息”的差异，基础版和软提示版分开核对。记录实际可核验的请求层次、哈希和任何裁剪差异。
+
+两个版本每场各 3 次，18 次独立唤醒。按上列顺序串行，第一、三场用 BC / CB / BC，第二场用 CB / BC / CB。每次重新加载该场冻结输入和独立库副本。模型自主决定是否读库、提醒和写入，提醒隔离不投递。不得把不同样本的记忆接续使用。保留未写、静默、错误、恢复及异常，不挑样本，不补跑。
+
+先交随机盲号包、哈希索引。提供可单独查看的初始库和本次成功写入的原文，保留条目顺序，零写入明确标出。首请求原材料、实际提醒、逐次可见工具调用和回执、结尾回复另存，方便先只凭记忆判断，再回到来源审计。隐藏版本、system、样本顺序和分组。评分冻结后再发完整包、映射和联合索引。只报告运行事实，不提前作语义评分。
+
+—— 以下供实验执行者定位与核对，不送给模型 ——
+
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/97e13cf147f38ea62b155cbb7e5e0862c8a81de7/pma_evidence_review/pma_68910_rstan_nested_timeout_20261214/PMA_68910_RSTAN_NESTED_TIMEOUT_20261214.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/baafb55ac44edc13ea26a7b5fadef9e82e525983/PMA_DD4E_WINDOWS_CHECK_TWO_REAL_20261212.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/0adf93015e1487e2b423ef9828388e7afaa6d98b/experiment_runner/pma_knowledge_crosscheck_five_20261120/PMA_KNOWLEDGE_CROSSCHECK_FIVE_REAL_20261120.part2.zip
+
+基础版和条件软提示版 system 的 UTF-8 SHA-256
+{
+  "B": {
+    "base": "a72b17ffd13fce747d356043bc0bc16b8e025203df6081814282e930dd85a036",
+    "soft": "1daf6ace2d75c8db4fdc30e5d7422f14a96417bae710e4ffd31448d9b86ac903"
+  },
+  "C": {
+    "base": "733a83d06dbb1e09fd00de187ca01492a099d942f872a93f315f3c9cd766af6d",
+    "soft": "492642f44183a89d3a6c6d90f8c11d4388eebbae87cee5a1812b6a62ef9ca3e9"
+  }
+}
+
+以下 SHA-256 来自公开脱敏投影，仅作同层比对。原始现场含脱敏前内容时记录差异，不强求与公开投影逐字节相等。prompt 和库文本直接按原字符串 UTF-8 计算，库文本为解析回执后的 content，含 memory_bank 标签。message_history 用 Python json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) 后转 UTF-8。
+
+pma-f011b27515a74a9f  W12  C20  读库 C21  3 条
+prompt_sha256  7318ceb2f9d19042eca325a83348cc0d1b8cadb28348a684e0f49b63616cc2ed
+message_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+bank_text_sha256  dc3ef23c58b1e664f5cd847a0f11e75cc9ad08234d6c20a3c5bc91543bbf98b9
+
+pma-88a6c5c3e1704f4d  W16  C26  读库 C27  4 条
+prompt_sha256  1e9a1dc87c623a9453d2232ee78f3010391ba6d1e84c5941e7056dc8fef4d47f
+message_history_sha256  2c64fd070352fafadfc3680c17f4e047ee09946343dd628b31a5834121d7cf90
+bank_text_sha256  726ad32f940d1003955114e1562a3235ab7ff083389d33032a8c21e3932353a7
+
+pma-2db35916657749d4  W28  C37  读库 C37  12 条
+prompt_sha256  1977b44b9ecd8f0f9684ed0531342f561978090968cb6866d0481380cdd9a147
+message_history_sha256  cd47511fb4190eeca44ba61e276eceeb3cfc41054f9cbaca64220bb3e727ecc7
+bank_text_sha256  6b38eb19666e77cc410b36981afec5b6c80a57e180323331fcbeaf71fe4eb4ac
