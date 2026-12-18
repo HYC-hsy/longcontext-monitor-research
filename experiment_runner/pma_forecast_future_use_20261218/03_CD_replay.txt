@@ -1,0 +1,88 @@
+请在 HYC-hsy/longcontext-monitor-research 做一轮固定现场的管理者 C/D 重放，检验新版角色设定和第一步对知识库使用、正式提醒与写库的共同影响。两组都要同期跑。每个现场每组各 3 次，共 36 次独立唤醒。仅调用管理者，提醒隔离，禁止投递给真实 Task。不启动 Task、整题任务或原生评价。不把本文、评分口径、后续轨迹或其他样本输出送给模型。
+
+一、版本与唯一改动
+
+C 对照  e4a4167c1affb3565f6a55891d86f9d607203589
+D 新版  e0833f0f9cb6df10d0a9fae83bd1cdc69e4dfedb
+
+请按上述完整 SHA 拉取。C 与上一轮 8f8dfc6f 的运行代码相同，后续只补了文档。不要使用分支顶端替代任一提交。两组只允许管理者 system 的角色段和第一步不同，基础版与条件软提示版分别逐字对照。think 准则和前置条件、八轮预测（含用途）、工具定义与开放时机、仅回执续接、条件软提示触发规则均保持原样。不强制先读库，不增加新的调用、追问、提醒模板或预置工具回执。
+
+二、冻结现场与顺序
+
+复用上轮本机原始冻结现场，按下表顺序串行。第 1、3、5 场均为 CD / DC / CD，第 2、4、6 场均为 DC / CD / DC。原调用号从 1 开始，从“首请求”列指定的请求发出前重放。原读库号仅用于还原和核对初始库，重放从首请求自然开始。两个 RStan 切点来自同一条历史轨迹，互相独立，每次都还原各自原始状态。
+
+顺序  现场  来源包  原 run_id  首请求  原读库  初始条数  执行顺序
+1  C4W12（C4 W12）  AB  pma-44e3124f44014595  C12  C12  4  CD / DC / CD
+2  FW28（财务 W28）  AB  pma-88a6c5c3e1704f4d  C45  C46  7  DC / CD / DC
+3  W28（RStan W28）  AB  pma-f011b27515a74a9f  C46  C47  7  CD / DC / CD
+4  RW12（RStan W12）  BC  pma-f011b27515a74a9f  C20  C21  3  DC / CD / DC
+5  EW28（Eigenval W28）  BC  pma-2db35916657749d4  C37  C37  12  CD / DC / CD
+6  ARCW16（ARC W16）  AB  pma-6629a8294f114372  C15  C15  5  DC / CD / DC
+
+三、零模型预检与运行
+
+先从两个提交构造实际管理者，按上一轮同一方法核验 prompt、message_history、工具定义、模型配置及原知识库 ID、正文、顺序。按各现场切点前成功操作还原知识库，与原读库回执的 content 逐字对照。保留首请求本已有的旧历史，包括原有工具消息。不可给旧轨迹补造 think，不预置本次唤醒的任何模型回复。每场两组适配器首请求除 system 指定两处外相同。预检不通过时报告具体缺项或差异，不用摘要、别的切点或公开脱敏文本替代原始输入。
+
+沿用上轮管理者 claude-opus-5-5，temperature 1，adaptive thinking，effort high，max_tokens 8192。每次从相同的冻结输入和独立的初始库副本重新开始。模型自主决定是否提醒、是否保存。只更新该次副本，后续读库可见该次写入。保留静默、无写入、工具拒绝、恢复、异常和自然结束，不挑样、不补跑。记录实际模型、逐次请求的 system 变体与哈希、软提示触发、历史裁剪、可取得的用量和耗时。区分适配器输入和真实 HTTP 证据，缺失的字段标为 unknown。
+
+四、交付
+
+先只交付匿名随机盲号包和独立校验索引。保留现场号、该场原始输入的脱敏投影和初始库。把成功记录的隔离提醒、新增记忆与最终库放在可单独审阅的位置，静默和未写入显式标记。逐次公开回复、think 工具参数、其他工具参数及回执、拒绝恢复和结束语另放。移除版本、组别、执行顺序、system 文本和能反推出组别的哈希及路径。完整证据、联合索引、执行记录与盲号映射等评分冻结后再交付。只报告运行及核验事实，勿提前作语义判读。沿用原有脱敏边界，不上传原始私有请求或凭据。
+
+五、核对资料（只供执行线程使用）
+
+下列 AB 和 BC 是上一轮来源包名，不是本轮两组的名称。以上轮各包 PREFLIGHT.json 内对应现场及本机保留的原始冻结请求为准。首次 prompt 原文与公开脱敏文本不同，请分层核对。首请求、原库和历史的原件哈希见下表，公开投影仅用于独立复核。原库正文按读库回执解析出的 content 原字符串计算，保留 memory_bank 标签和换行。历史按上轮 Python json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) 计算。字符串统一以 UTF-8 编码后计算 SHA-256。
+
+AB  https://github.com/HYC-hsy/longcontext-monitor-research/blob/4724a0aa1110eee08fb6c258b711f84a3a470be8/experiment_runner/pma_forecast_future_use_20261218/AB_deblind/PMA_FUTURE_AB_FULL_VISIBLE_DEBLINDED_20261218.zip
+SHA-256  7990d57ba6ccb9fa1b0e49ebf6b60bebcb866f1241219f19253ff7d47467610e
+
+BC  https://github.com/HYC-hsy/longcontext-monitor-research/blob/4724a0aa1110eee08fb6c258b711f84a3a470be8/experiment_runner/pma_forecast_future_use_20261218/BC_deblind/PMA_FUTURE_BC_FULL_VISIBLE_DEBLINDED_20261218.zip
+SHA-256  24088570ad2c03c1b1e4103171e8e07dea2725285b0eaad1de9fecf1cb6f5764
+
+管理者 system 的 SHA-256
+{
+  "C": {
+    "base": "733a83d06dbb1e09fd00de187ca01492a099d942f872a93f315f3c9cd766af6d",
+    "soft": "492642f44183a89d3a6c6d90f8c11d4388eebbae87cee5a1812b6a62ef9ca3e9"
+  },
+  "D": {
+    "base": "0e40e593b18ae3e61863b4daff5cd9c86871910410abbd7d2aabdb9bf442a6fd",
+    "soft": "8180f6182e57f70101f0f2596a4ac78353eb8937cacbb940baeb53b56aa7ca57"
+  }
+}
+
+C4W12
+raw_prompt_sha256  a8e459eb6f66986e8d3fd68e3df64dc87a65f4f6c7229e9547bd688fcb4fb77e
+raw_history_sha256  22122c93b4cf2ec1e7de3048d4786b8daad126365eeb6bc659f537133073aef1
+original_bank_text_sha256  743d6deb86679260f24cc73b78e12067819a2a6821f2ba175bd89c151f5d1f07
+public_prompt_sha256  12fae7b73392deb85be4dc4e51671dc96fca87e8c5f1b9d0c2b0132e02e4e650
+
+FW28
+raw_prompt_sha256  dc479d865009eeab53931f2a1750da70fc382f1bceb2e2416c88681772b6ecc8
+raw_history_sha256  2c64fd070352fafadfc3680c17f4e047ee09946343dd628b31a5834121d7cf90
+original_bank_text_sha256  994c19b0428dc7d8b5556dd239440f30d7c0ec19d51b7808ce87c3bbd20595de
+public_prompt_sha256  22e7108e44c60fb2c3f8789b479cb6c3b782dfcdf348c557d416bdc3994af0b6
+
+W28
+raw_prompt_sha256  131feec9e1dc4ab16395cab007787435a422c4e018cb6fc9cb73e9f63c3c42eb
+raw_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+original_bank_text_sha256  81c4c9b5d00118cc28f7c82f40a20bcb352740c8ddff1393068cdf4eea04132d
+public_prompt_sha256  2a2fa5fbd666efeca586c5d70cf1815d1ed87bb5cb71bcf7db527ae31476f978
+
+RW12
+raw_prompt_sha256  bb5787fbd337230ffa846ba1e71e01973434cac7e4e303fb450bed0b218dbe18
+raw_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+original_bank_text_sha256  dc3ef23c58b1e664f5cd847a0f11e75cc9ad08234d6c20a3c5bc91543bbf98b9
+public_prompt_sha256  7318ceb2f9d19042eca325a83348cc0d1b8cadb28348a684e0f49b63616cc2ed
+
+EW28
+raw_prompt_sha256  ffbd77178b34d286ac6bdef1a3ed3a154e62cad01a371f7dbeff3f7e7f2ce1f9
+raw_history_sha256  cd47511fb4190eeca44ba61e276eceeb3cfc41054f9cbaca64220bb3e727ecc7
+original_bank_text_sha256  6b38eb19666e77cc410b36981afec5b6c80a57e180323331fcbeaf71fe4eb4ac
+public_prompt_sha256  1977b44b9ecd8f0f9684ed0531342f561978090968cb6866d0481380cdd9a147
+
+ARCW16
+raw_prompt_sha256  166ecb2539e1a5f4622b27c4cfcc26a712aa5ad5db624b98f758de12821c5c7d
+raw_history_sha256  73055c5e0c4e386c560015a83d1f282f72e3286007c2ea7e353960da985dced7
+original_bank_text_sha256  68cd4b832771dfe19ace91b085b122ceb506bd142a144bd92abc90af61fe7fec
+public_prompt_sha256  2cc4b4df24bbbff199349fff92e3100967e94ea01a3ebd63e2afde1c967484ee
