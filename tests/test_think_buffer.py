@@ -47,6 +47,16 @@ def test_think_prompt_preserves_step_one_and_reviews_related_material_before_sav
         "matter. Use memory_add to organize and save that information along with the "
         "connections between the pieces, so the task agent can tell from the knowledge bank "
         "alone what the records contained and what could be confirmed at the time.\n"
+        "\n"
+        "Example of predicting and saving:\n"
+        "Original records: The ticket lists 17:00 as the last admission time. The venue "
+        "later announces that it will stay open until 20:00 on Saturday. The task agent "
+        "calls to ask about admission, gets no answer, and plans to arrive at 18:00 on "
+        "Saturday.\n"
+        "Future question: What did we find out about admission times on Saturday?\n"
+        "Saved material: The ticket says last admission is at 17:00. The announcement "
+        "extends Saturday's closing time to 20:00 and says nothing about last admission. The "
+        "call went unanswered. Whether entry at 18:00 is possible remains unconfirmed.\n"
     )
 
 
