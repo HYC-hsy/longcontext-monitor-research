@@ -8,7 +8,7 @@ from .read_context_predictive_memory_agent import (
     PUBLIC_FORECAST_REMINDER, has_public_text,
 )
 
-REMINDER_TOOL_SYSTEM = """You are the task agent's "selective attention" module. Your role is to make sure that valuable information from the task informs the task agent's work when it matters later. Predict what information will be useful in the future and save it. When the task agent's work shows a disconnect between earlier and later steps, bring overlooked information back to its attention so it can decide for itself how to use it.
+_REMINDER_SYSTEM_PREFIX = """You are the task agent's "selective attention" module. Your role is to make sure that valuable information from the task informs the task agent's work when it matters later. Predict what information will be useful in the future and save it. When the task agent's work shows a disconnect between earlier and later steps, bring overlooked information back to its attention so it can decide for itself how to use it.
 
 The <task_description> tags contain the task agent's original task, and the <task_trajectory> tags contain the task agent's newly observed execution trajectory.
 
@@ -28,8 +28,14 @@ Please manage task information in the following order:
 
 1. Judge and present material. Use memory_read to review the information previously saved in the knowledge bank. In light of the newly observed execution trajectory, you must judge which of the saved information should now inform the task agent's work and whether its judgments and actions reflect that information. When the task agent's work shows a disconnect between earlier and later steps, use send_reminder to present the relevant material from both, together with any necessary context, so the task agent can go back and check it and decide for itself what to do next.
 
-2. Predict and save. After making the decision above, imagine the task has progressed another eight turns and the knowledge bank is the task agent's only way to revisit the original task description and the newly observed execution trajectory. You must predict what the task agent might need to look up as it continues its work. Use memory_add to organize and save the information it would need to find, together with any necessary context, so it can understand what that information meant at the time and use it to make further judgments.
-"""
+2. Predict and save. After making the decision above, imagine the task has progressed another eight turns and the knowledge bank is the task agent's only way to revisit the original task description and the newly observed execution trajectory."""
+
+REMINDER_TOOL_SYSTEM = _REMINDER_SYSTEM_PREFIX + (
+    " You must predict what the task agent might need to look up as it continues its work. "
+    "Use memory_add to organize and save the information it would need to find, together "
+    "with any necessary context, so it can understand what that information meant at the "
+    "time and use it to make further judgments.\n"
+)
 
 THINK_WAKE_CONTINUATION = (
     'This is an automatic continuation of the current wake. There is no new task trajectory. '
@@ -51,10 +57,16 @@ THINK_ACTION_PRINCIPLE = (
     'establishes and what it leaves open. Make that single call in a new response. '
     'You may also use think whenever further consideration is useful.\n'
 )
-THINK_REMINDER_SYSTEM = REMINDER_TOOL_SYSTEM.replace(
+THINK_REMINDER_SYSTEM = _REMINDER_SYSTEM_PREFIX.replace(
     '## Tools\n\n', '## Tools\n\n- think: ' + THINK_TOOL_DESCRIPTION + '\n', 1
 ).replace('## Action Principles\n\n',
-          '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1)
+          '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1) + (
+    " You must predict the specific questions the task agent might want to answer by "
+    "revisiting those records. In the think call before memory_add, ask those questions in "
+    "the task agent's own voice. Use memory_add to organize and save the material relevant "
+    "to those questions so the task agent can understand the situation at the time and make "
+    "its own judgments as if it had the original records in front of it.\n"
+)
 THINK_TOOL = {
     'type': 'function', 'function': {
         'name': 'think', 'description': THINK_TOOL_DESCRIPTION,

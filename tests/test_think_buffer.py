@@ -28,16 +28,25 @@ def names(request):
     return {tool['function']['name'] for tool in request['tools']}
 
 
-def test_prompt_changes_only_two_lines_and_preserves_core_steps():
-    changes = list(difflib.ndiff(REMINDER_TOOL_SYSTEM.splitlines(),
-                               THINK_REMINDER_SYSTEM.splitlines()))
+def test_think_prompt_preserves_step_one_and_asks_future_questions_before_saving():
+    plain_prefix, _ = REMINDER_TOOL_SYSTEM.split('2. Predict and save. ')
+    think_prefix, prediction = THINK_REMINDER_SYSTEM.split('2. Predict and save. ')
+    changes = list(difflib.ndiff(plain_prefix.splitlines(), think_prefix.splitlines()))
     assert not any(line.startswith('- ') for line in changes)
     additions = [line[2:] for line in changes if line.startswith('+ ')]
     assert len(additions) == 2
-    assert any(line.startswith('- think:') for line in additions)
-    assert any('must' in line and 'think' in line for line in additions)
-    assert THINK_REMINDER_SYSTEM.split('Please manage task information')[1] == \
-        REMINDER_TOOL_SYSTEM.split('Please manage task information')[1]
+    assert additions[0].startswith('- think:')
+    assert 'you must first call think on its own' in additions[1]
+    assert prediction == (
+        "After making the decision above, imagine the task has progressed another eight "
+        "turns and the knowledge bank is the task agent's only way to revisit the original "
+        "task description and the newly observed execution trajectory. You must predict the "
+        "specific questions the task agent might want to answer by revisiting those "
+        "records. In the think call before memory_add, ask those questions in the task "
+        "agent's own voice. Use memory_add to organize and save the material relevant to "
+        "those questions so the task agent can understand the situation at the time and "
+        "make its own judgments as if it had the original records in front of it.\n"
+    )
 
 
 def test_each_output_has_its_own_independent_think_and_exact_history():
