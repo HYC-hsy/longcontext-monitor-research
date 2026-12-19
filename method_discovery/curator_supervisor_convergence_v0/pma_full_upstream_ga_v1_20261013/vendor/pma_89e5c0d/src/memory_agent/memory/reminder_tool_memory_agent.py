@@ -61,11 +61,13 @@ THINK_REMINDER_SYSTEM = _REMINDER_SYSTEM_PREFIX.replace(
     '## Tools\n\n', '## Tools\n\n- think: ' + THINK_TOOL_DESCRIPTION + '\n', 1
 ).replace('## Action Principles\n\n',
           '## Action Principles\n\n' + THINK_ACTION_PRINCIPLE, 1) + (
-    " You must predict the specific questions the task agent might want to answer by "
-    "revisiting those records. In the think call before memory_add, ask those questions in "
-    "the task agent's own voice. Use memory_add to organize and save the material relevant "
-    "to those questions so the task agent can understand the situation at the time and make "
-    "its own judgments as if it had the original records in front of it.\n"
+    " You must predict what the task agent might want to find out from those records. In "
+    "the think call before memory_add, review the original records on the task agent's "
+    "behalf and identify which pieces of information it would need to see together to "
+    "make sense of the matter. Use memory_add to organize and save that information "
+    "along with the connections between the pieces, so the task agent can tell from the "
+    "knowledge bank alone what the records contained and what could be confirmed at the "
+    "time.\n"
 )
 THINK_TOOL = {
     'type': 'function', 'function': {

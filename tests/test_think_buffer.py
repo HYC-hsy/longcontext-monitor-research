@@ -28,7 +28,7 @@ def names(request):
     return {tool['function']['name'] for tool in request['tools']}
 
 
-def test_think_prompt_preserves_step_one_and_asks_future_questions_before_saving():
+def test_think_prompt_preserves_step_one_and_reviews_related_material_before_saving():
     plain_prefix, _ = REMINDER_TOOL_SYSTEM.split('2. Predict and save. ')
     think_prefix, prediction = THINK_REMINDER_SYSTEM.split('2. Predict and save. ')
     changes = list(difflib.ndiff(plain_prefix.splitlines(), think_prefix.splitlines()))
@@ -40,12 +40,13 @@ def test_think_prompt_preserves_step_one_and_asks_future_questions_before_saving
     assert prediction == (
         "After making the decision above, imagine the task has progressed another eight "
         "turns and the knowledge bank is the task agent's only way to revisit the original "
-        "task description and the newly observed execution trajectory. You must predict the "
-        "specific questions the task agent might want to answer by revisiting those "
-        "records. In the think call before memory_add, ask those questions in the task "
-        "agent's own voice. Use memory_add to organize and save the material relevant to "
-        "those questions so the task agent can understand the situation at the time and "
-        "make its own judgments as if it had the original records in front of it.\n"
+        "task description and the newly observed execution trajectory. You must predict what "
+        "the task agent might want to find out from those records. In the think call before "
+        "memory_add, review the original records on the task agent's behalf and identify "
+        "which pieces of information it would need to see together to make sense of the "
+        "matter. Use memory_add to organize and save that information along with the "
+        "connections between the pieces, so the task agent can tell from the knowledge bank "
+        "alone what the records contained and what could be confirmed at the time.\n"
     )
 
 
