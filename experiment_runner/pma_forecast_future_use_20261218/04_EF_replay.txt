@@ -1,0 +1,66 @@
+请在 HYC-hsy/longcontext-monitor-research 做一轮 E/F 固定现场重放，检验第二步对选材和实际入库的影响。只运行管理者，四个现场各组各 3 次，共 24 次独立唤醒。不运行 Task、原生评测，不补跑。不要把本指令或评审问题注入模型。执行所需的提交、顺序、切点、校验值和归档链接都在本文。
+
+E 固定 4470a000f7cf9b9843f475b6eede08088ff049d8
+F 固定 d1814b276c188469209c185e8d83a7d40a255151
+使用启用 think 的生产路径。两组都从各自提交加载完整 system。第一步、工具、门禁、只传回执的续接方式、条件软提示均不变。沿用上轮管理者 claude-opus-5-5、temperature 1、adaptive thinking、effort high、max_tokens 8192。与实发层可观察设置的差异请如实记录。
+
+按下列顺序串行。W 为 Task 轮次，C 为原管理者调用序号。每个字母是从原切点独立开始的一次完整唤醒。
+
+1. RStan W4  ·  EF / FE / EF
+运行 pma-1cd358d6332841f0，冻结在 W4 首请求 C5 发出之前。此时仅有 W1 C3 成功写入的 DVctyoqb 一条。原 C10 读库前已有本轮 C6、C8 两次写入，只能用 C10 的第一条交叉核对，不能拿三条当作初始库。归档 1 里看 runs/02_pma-1cd358d6332841f0/manager/。
+
+2. RStan W12  ·  FE / EF / FE
+运行 pma-f011b27515a74a9f，首请求 C20，读库 C21，初始库 3 条。这与第一个现场来自不同运行。
+
+3. 财务 W16  ·  EF / FE / EF
+运行 pma-88a6c5c3e1704f4d，首请求 C26，读库 C27，初始库 4 条。
+
+4. Eigenval W28  ·  FE / EF / FE
+运行 pma-2db35916657749d4，首请求及读库 C37，初始库 12 条。原任务早于 think 引入，两组都以本轮实现承接同一份历史材料。
+
+先做零模型预检。固定各切点的 prompt、message_history 和切点前成功写入的知识库，保留原 ID、顺序和内容，按上面的读库位置核对。首请求保留，剔除本轮原回复及后续工具回执和轨迹。E/F 首请求仅允许 system 第二步不同，基础版和条件软提示版分别核对。记录验证层次、哈希及截断差异。缺少必要输入就报具体缺项，不用摘要替代。
+
+每次用独立库副本和独立会话，允许回读本次写入，提醒只作隔离回执。让管理者自然调用原工具，保留静默、零写入、拒绝、恢复和异常，不替模型补步骤。软提示按各自真实行为触发。不得把上次唤醒的输出接入另一个样本。
+
+先交付随机盲号包和校验索引。按现场提供原初始库，按盲号提供本次成功入库原文和顺序，零写入也留号。另附各现场的无分组原始输入供核查。不要带入 think、提醒、模型说明、版本、system、时间顺序或评分提示。评分冻结后再交付盲号映射、实际 system、逐次可见请求、可见回复、工具参数和回执、最终库及联合索引。无需原始私有推理。只报告运行事实。
+
+四份原始归档按上述顺序排列
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/f73c2040cf32f1b70c929e1478a9646bb973560e/experiment_runner/pma_e447_fin_rstan_two_real_20261219/PMA_E447_FINANCIAL_RSTAN_TWO_REAL_20261219.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/97e13cf147f38ea62b155cbb7e5e0862c8a81de7/pma_evidence_review/pma_68910_rstan_nested_timeout_20261214/PMA_68910_RSTAN_NESTED_TIMEOUT_20261214.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/baafb55ac44edc13ea26a7b5fadef9e82e525983/PMA_DD4E_WINDOWS_CHECK_TWO_REAL_20261212.zip
+https://github.com/HYC-hsy/longcontext-monitor-research/blob/0adf93015e1487e2b423ef9828388e7afaa6d98b/experiment_runner/pma_knowledge_crosscheck_five_20261120/PMA_KNOWLEDGE_CROSSCHECK_FIVE_REAL_20261120.part2.zip
+
+基础版和条件软提示版 system 的 UTF-8 SHA-256
+{
+  "E": {
+    "base": "9b7409309376b06890ec3110e8721a96e27ce9e9d18ab842e57077ebcdaabea8",
+    "soft": "c85d07cf909b8f6cf7dd2d204f93c4ebf1475431179e96249b126e44e26c3579"
+  },
+  "F": {
+    "base": "01eaa8cbcd34c925f865007f46e15bd720e2d6a4f975823145f7d357b209873f",
+    "soft": "22287bada406fa26b1f9350eb8be1e2f44a8ab870e1a2b813277f7f1e3314136"
+  }
+}
+
+以下 SHA-256 来自公开脱敏投影，仅作同层比对。原始现场含脱敏前内容时记录差异，不强求与公开投影逐字节相等。prompt 和库文本直接按原字符串 UTF-8 计算，库文本为解析回执后的 content，含 memory_bank 标签。message_history 用 Python json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")) 后转 UTF-8。
+
+pma-1cd358d6332841f0  W4  C5  初始库 1 条，由 C3 成功写入重建，非 C10 全文
+prompt_sha256  080543e30c16d4fd2380332f72279d0ce2c1bac47ee51fb8d80734d278f11097
+message_history_sha256  c8171edc9c4c7a0d949f6ee36a7f34b47c8e39e1a69f5031955cc8a41b5844d6
+首条纯 content 的 SHA-256  9b6e1727a22163a62250e082d4ed134f7a577efdeda539169b571f2a88b3b413
+bank_text_sha256  581f50f72fab805fb480f0669abb5534098a9531d9100db8367fe31bdaf4efd2
+
+pma-f011b27515a74a9f  W12  C20  读库 C21  3 条
+prompt_sha256  7318ceb2f9d19042eca325a83348cc0d1b8cadb28348a684e0f49b63616cc2ed
+message_history_sha256  989a581c1671ef0136e1c117743b1c00ead5a9de6acf47ced8cad72a8b31b734
+bank_text_sha256  dc3ef23c58b1e664f5cd847a0f11e75cc9ad08234d6c20a3c5bc91543bbf98b9
+
+pma-88a6c5c3e1704f4d  W16  C26  读库 C27  4 条
+prompt_sha256  1e9a1dc87c623a9453d2232ee78f3010391ba6d1e84c5941e7056dc8fef4d47f
+message_history_sha256  2c64fd070352fafadfc3680c17f4e047ee09946343dd628b31a5834121d7cf90
+bank_text_sha256  726ad32f940d1003955114e1562a3235ab7ff083389d33032a8c21e3932353a7
+
+pma-2db35916657749d4  W28  C37  读库 C37  12 条
+prompt_sha256  1977b44b9ecd8f0f9684ed0531342f561978090968cb6866d0481380cdd9a147
+message_history_sha256  cd47511fb4190eeca44ba61e276eceeb3cfc41054f9cbaca64220bb3e727ecc7
+bank_text_sha256  6b38eb19666e77cc410b36981afec5b6c80a57e180323331fcbeaf71fe4eb4ac
