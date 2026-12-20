@@ -22,7 +22,7 @@ from .pma_harbor_hooks import verify_live_spec
 from .export_official_evaluator import (COMMIT as OFFICIAL_COMMIT,
                                          export_task, official_members)
 from .prepare_six_task_manifest import (SOURCE_FILES, V3_SOURCE_FILES, EVIDENCE_FILES,
-                                        _committed_source_sha)
+                                        _committed_source_sha, supports_task_model)
 from .two_task_certification import verify_evidence
 
 
@@ -34,10 +34,7 @@ def _bound_task_model(manifest: dict, candidate: str) -> str:
     """Use the model resolved from the byte-pinned Task profile at prepare time."""
     task = manifest.get('resolved_models_public', {}).get('task', {})
     model = task.get('model')
-    allowed = ({'claude-opus-4-8', 'claude-opus-5'}
-               if candidate == 'pma_predictive_read_context_v1'
-               else {'claude-opus-4-8'})
-    if model not in allowed:
+    if not supports_task_model(model, candidate, manifest.get('planned_order', [])):
         raise RuntimeError('frozen Task model differs from selected candidate')
     return model
 

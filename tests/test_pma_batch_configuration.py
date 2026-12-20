@@ -203,12 +203,27 @@ def test_live_spec_rejects_changed_round_identity(tmp_path, actual):
         hooks.verify_live_spec(spec)
 
 
-@pytest.mark.parametrize('rounds,ready_rounds', ((3, 3), (8, 8), (3, 8)))
+@pytest.mark.parametrize('condition,rounds,ready_rounds', (
+    ('B', 3, 3), ('B', 8, 8), ('B', 3, 8), ('B', 4, 4), ('A', 4, None)))
 def test_real_launcher_builds_bound_worker_and_task_commands(
-        prepared_fixture, tmp_path, monkeypatch, rounds, ready_rounds):
+        prepared_fixture, tmp_path, monkeypatch, condition, rounds, ready_rounds):
     """Run the actual launcher with process/asset I/O mocked, not a model run."""
     launcher = importlib.import_module(DRIVER + '.live_launcher')
-    config, _ = prepared_fixture
+    config, stage = prepared_fixture
+    if condition == 'A':
+        config['method'] = 'ga-only'
+    if rounds == 4:
+        # Exercise both actual profile bindings with one shared configuration.
+        profiles = config['environment']['profiles']
+        Path(profiles['task_profile_file']).write_text(
+            "native_claude_cc_vibe_opus48 = {'model': 'claude-opus-5'}\n")
+        write_json(Path(profiles['pma_profile_file']), {'pma_model': {
+            'model': 'claude-opus-5-5', 'provider': 'anthropic', 'api_mode': 'messages',
+            'thinking_type': 'adaptive', 'reasoning_effort': 'high', 'max_tokens': 8192,
+            'read_timeout': 300, 'max_retries': 8, 'temperature': 1,
+            'apibase': 'https://example.invalid', 'apikey': 'unit-only'}})
+        monkeypatch.setattr(stage, 'load_profile', importlib.import_module(
+            DRIVER + '.pma_model_profile').load_profile)
     config['pma_batch_rounds'] = rounds
     output = tmp_path / 'prepared'
     result = frontend.execute(frontend.build_plan(config), output, 'prepare')
@@ -227,7 +242,7 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     root = tmp_path / 'run'
     profiles = config['environment']['profiles']
     args = SimpleNamespace(manifest=str(manifest_path), authorization=str(auth),
-        condition='B', research_candidate='pma_predictive_read_context_v1',
+        condition=condition, research_candidate=resolve(config['method']).research_candidate,
         task='db-wal-recovery', run_root=str(root), run_id='unit', order=1, repeat=1,
         ga_source=str(ROOT / 'GenericAgent-main'), runtime_root=str(tmp_path),
         worker_python=sys.executable, harbor_python=sys.executable,
@@ -243,7 +258,7 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     calls = []
     def start(command, **options):
         calls.append((command, options['env']))
-        if len(calls) == 1:
+        if condition == 'B' and len(calls) == 1:
             write_json(root / 'host_private/worker_ready.json', {
                 'run_id': 'unit', 'task_id': args.task, 'fake_memory': False,
                 'research_candidate': args.research_candidate, 'pma_batch_rounds': ready_rounds})
@@ -263,6 +278,16 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     monkeypatch.setattr(launcher.subprocess, 'run', lambda command, **_: SimpleNamespace(
         stdout='459ff6ec99417589b7f679d14ddf3b3f0ae4f1dc' if 'rev-parse' in command else ''))
     outcome = launcher.run_live(args)
+    if rounds == 4:
+        assert outcome['primary_failure'] is None, outcome
+        command, env = calls[-1]
+        assert command[command.index('--model') + 1] == 'claude-opus-5'
+        assert 'expected_model=claude-opus-5' in command
+        assert env['GA_PMA_UPSTREAM_ENABLED'] == ('1' if condition == 'B' else '0')
+        if condition == 'A':
+            assert len(calls) == 1 and 'GA_PMA_BATCH_ROUNDS' not in env
+            assert 'worker_environment' not in manifest
+            return
     assert calls[0][0][calls[0][0].index('--pma-batch-rounds') + 1] == str(rounds)
     assert calls[0][0][calls[0][0].index('--deadline-epoch') + 1] == 'uncapped'
     assert 'GA_PMA_BATCH_ROUNDS' not in calls[0][1]
@@ -283,6 +308,15 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     assert public['pma_batch_rounds'] == rounds
     assert public['agent_deadline_epoch'] is None
     assert public['outer_timeout_sec'] is None
+
+
+def test_opus5_control_permission_does_not_expand_legacy_arms():
+    stage = importlib.import_module(DRIVER + '.prepare_six_task_manifest')
+    a, b = {'condition': 'A'}, {'condition': 'B'}
+    for candidate, slots in [('U', []), ('U', [b]), ('U', [a, b]), ('pma_gap_memory_v0', [b])]:
+        assert not stage.supports_task_model('claude-opus-5', candidate, slots)
+        assert stage.supports_task_model('claude-opus-4-8', candidate, slots)
+    assert not stage.supports_task_model('claude-opus-5-5', 'U', [a])
 
 
 @pytest.mark.parametrize('filename', ('plan.json', 'manifest.json', 'run_identity.json'))
