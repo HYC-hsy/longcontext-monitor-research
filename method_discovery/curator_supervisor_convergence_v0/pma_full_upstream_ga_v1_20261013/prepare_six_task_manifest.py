@@ -22,7 +22,7 @@ from .offline_launcher import image_identity
 from .six_task_assets import descriptor, materialize_public
 from .six_task_plan import ORDER
 from .export_official_evaluator import SIX_TASKS
-from .pma_model_profile import load_profile, continuation_mode
+from .pma_model_profile import READ_CONTEXT, load_profile, continuation_mode
 
 STAGE = Path(__file__).resolve().parent
 SOURCE_FILES = (
@@ -107,6 +107,13 @@ def _committed_source_sha(checkout: Path, name: str) -> str:
     blob = subprocess.run(['git', 'show', f'HEAD:{name}'], cwd=checkout,
                           capture_output=True, check=True).stdout
     return hashlib.sha256(blob).hexdigest()
+
+
+def supports_task_model(model, candidate, slots):
+    """Only a single pure GA control can share the predictive arm's Task model."""
+    ga_only = (candidate == 'U' and len(slots) == 1 and slots[0].get('condition') == 'A')
+    return model == 'claude-opus-4-8' or (
+        model == 'claude-opus-5' and (candidate == READ_CONTEXT or ga_only))
 
 
 def prepare(source: Path, task_profile: Path, pma_profile: Path,
@@ -216,12 +223,13 @@ def prepare(source: Path, task_profile: Path, pma_profile: Path,
         schema = 'pma-ga-live-manifest-v3'
     task_settings = runpy.run_path(str(task_profile))[
         'native_claude_cc_vibe_opus48']
-    pma_profile_name, pma_settings = load_profile(pma_profile.read_bytes(), candidate)
-    allowed_task_models = ({'claude-opus-4-8', 'claude-opus-5'}
-                           if candidate == 'pma_predictive_read_context_v1'
-                           else {'claude-opus-4-8'})
-    if task_settings.get('model') not in allowed_task_models:
+    task_model = task_settings.get('model')
+    if not supports_task_model(task_model, candidate, slots):
         raise RuntimeError('Task model is not bound to the selected candidate')
+    # The paired runner supplies one profile file for both arms. Validate the
+    # same file for Opus 5 controls without selecting a worker for condition A.
+    profile_contract = READ_CONTEXT if task_model == 'claude-opus-5' else candidate
+    pma_profile_name, pma_settings = load_profile(pma_profile.read_bytes(), profile_contract)
     tasks = tuple(dict.fromkeys(row['task'] for row in slots))
     assets = {}
     test_coverage = {}
