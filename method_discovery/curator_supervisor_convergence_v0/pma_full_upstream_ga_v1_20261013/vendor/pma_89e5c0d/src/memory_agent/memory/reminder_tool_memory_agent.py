@@ -26,7 +26,7 @@ The <task_description> tags contain the task agent's original task, and the <tas
 
 Please manage task information in the following order:
 
-1. Judge and present material. Use memory_read to review the information previously saved in the knowledge bank. In light of the newly observed execution trajectory, you must judge which of the saved information should now inform the task agent's work and whether its judgments and actions reflect that information. When the task agent's work shows a disconnect between earlier and later steps, use send_reminder to present the relevant material from both, together with any necessary context, so the task agent can go back and check it and decide for itself what to do next.
+1. Judge and present material. Use memory_read to review the information previously saved in the knowledge bank. In light of the newly observed execution trajectory, you must judge which of the saved information should now inform the task agent's work and whether the task agent would have judged or acted differently if it had made full use of that information. When the task agent's work shows a disconnect between earlier and later steps, use send_reminder to present the relevant material from both, together with any necessary context, so the task agent can go back and check it and decide for itself what to do next.
 
 2. Predict and save. After making the decision above, imagine the task has progressed another eight turns and the knowledge bank is the task agent's only way to revisit the original task description and the newly observed execution trajectory."""
 
