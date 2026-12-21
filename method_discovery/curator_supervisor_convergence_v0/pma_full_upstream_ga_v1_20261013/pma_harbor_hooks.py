@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import asyncio
 import time
@@ -69,6 +70,41 @@ def _docker_top_pids(output: str, *, live_only=False) -> set[str]:
                 continue  # Exited zombies cannot modify artifacts; keep them in the raw receipt.
         pids.add(cells[index])
     return pids
+
+
+def _nginx_verifier_service(output: str, remaining_pids: list[str]) -> list[dict] | None:
+    """Recognize only the live Nginx service required by nginx-request-logging tests.
+
+    This is not a general writer exemption: an extra process or a changed service
+    command fails closed. The verifier itself sends requests and checks Nginx logs.
+    """
+    if not remaining_pids:
+        return None
+    rows = []
+    seen = set()
+    masters = workers = 0
+    for line in output.splitlines()[1:]:
+        cells = line.split(None, 2)
+        if len(cells) != 3 or not cells[0].isdigit():
+            return None
+        pid, state, command = cells
+        if pid not in remaining_pids:
+            continue
+        if pid in seen or state.startswith('Z'):
+            return None
+        seen.add(pid)
+        if re.fullmatch(r'nginx: master process (?:/usr/sbin/)?nginx', command):
+            role = 'master'
+            masters += 1
+        elif command == 'nginx: worker process':
+            role = 'worker'
+            workers += 1
+        else:
+            return None
+        rows.append({'pid': pid, 'role': role, 'command': command})
+    if seen != set(remaining_pids) or masters != 1 or workers < 1:
+        return None
+    return sorted(rows, key=lambda row: int(row['pid']))
 
 
 def pos_archive_summary(run_id: str, task_id: str, terminal: dict | None,
@@ -626,6 +662,9 @@ class NativeSharedTrialHooks(PMATrialHooks):
             for row in observed.values()}
         remaining_pids = (sorted(_docker_top_pids(top.stdout, live_only=True) - self.baseline_pids)
                           if top.returncode == 0 else None)
+        verifier_service = (_nginx_verifier_service(top.stdout, remaining_pids)
+                            if top.returncode == 0 and
+                            self.spec['task_id'] == 'nginx-request-logging' else None)
         _atomic(self.archive / 'writer_termination_check.json', {
             'run_id': self.spec['run_id'], 'before': first_top,
             'after': top.stdout, 'docker_top_return_code': top.returncode,
@@ -634,6 +673,7 @@ class NativeSharedTrialHooks(PMATrialHooks):
             'registered_probe_after': probe_after,
             'control_remaining': final_control['processes'],
             'task_owned_pids_preserved': remaining_pids,
+            'verifier_service_processes': verifier_service or [],
             'task_owned_zombie_pids': sorted(_docker_top_pids(top.stdout) -
                 _docker_top_pids(top.stdout, live_only=True) - self.baseline_pids)
                 if top.returncode == 0 else None})
@@ -648,6 +688,7 @@ class NativeSharedTrialHooks(PMATrialHooks):
             'pma_finalization': clearance.get('pma_finalization'),
             'pma_worker_return_code': clearance.get('worker_return_code'),
             'control_processes_stopped': True, 'writers_stopped': remaining_pids == [],
+            'verifier_service_processes': verifier_service or [],
             'docker_top': top.stdout,
             'baseline_pids': sorted(self.baseline_pids),
             'agent_result_metadata': str(getattr(self.trial.result, 'agent_result', None)),
@@ -700,8 +741,20 @@ class NativeSharedTrialHooks(PMATrialHooks):
         ended = json.loads((self.archive / 'agent_end_native.json').read_text(encoding='utf-8'))
         if (ended.get('run_id') != self.spec['run_id'] or
                 ended.get('container_id') != await self._main_id() or
-                not ended.get('sidecar_clean') or not ended.get('writers_stopped')):
+                not ended.get('sidecar_clean')):
             raise RuntimeError('native shared verifier has no stopped Task')
+        verifier_service = ended.get('verifier_service_processes')
+        if not ended.get('writers_stopped'):
+            if (self.spec['task_id'] != 'nginx-request-logging' or
+                    not isinstance(verifier_service, list) or not verifier_service):
+                raise RuntimeError('native shared verifier has no stopped Task')
+            top = await asyncio.to_thread(subprocess.run,
+                ['docker', 'top', self.container_id, '-eo', 'pid,stat,args'],
+                text=True, capture_output=True, timeout=30)
+            if top.returncode or _nginx_verifier_service(top.stdout, sorted(
+                    _docker_top_pids(top.stdout, live_only=True) - self.baseline_pids
+                    )) != verifier_service:
+                raise RuntimeError('native Nginx verifier service changed before evaluation')
         source = self.trial.task.paths.tests_dir
         if (_tree_sha256(source) != self.spec['native_tests_tree_sha256'] or
                 hashlib.sha256((source / 'test.sh').read_bytes()).hexdigest() !=
@@ -712,7 +765,8 @@ class NativeSharedTrialHooks(PMATrialHooks):
         _atomic(self.archive / 'verification_released.json', {
             'run_id': self.spec['run_id'], 'container_id': self.container_id,
             'source_tree_sha256': self.spec['native_tests_tree_sha256'],
-            'native_shared': True, 'upload_still_pending': True})
+            'native_shared': True, 'upload_still_pending': True,
+            'verifier_service_processes': verifier_service or []})
 
     def record_pre_verification_artifacts(self) -> None:
         """Bind Harbor's post-agent, pre-verifier copies to this run."""
