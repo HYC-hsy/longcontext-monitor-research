@@ -42,7 +42,8 @@ def test_only_exact_nginx_master_and_workers_are_eligible():
 
 
 def _verification_fixture(tmp_path, monkeypatch, *, task='nginx-request-logging',
-                          live_top=BASE + SERVICE, writers_stopped=False):
+                          live_top=BASE + SERVICE, writers_stopped=False,
+                          service_ok=True):
     tests = tmp_path / 'tests'
     tests.mkdir()
     script = tests / 'test.sh'
@@ -51,6 +52,7 @@ def _verification_fixture(tmp_path, monkeypatch, *, task='nginx-request-logging'
     archive.mkdir()
     hook = object.__new__(hooks_module.NativeSharedTrialHooks)
     hook.archive = archive
+    hook.control = tmp_path / 'control'
     hook.container_id = 'a' * 64
     hook.baseline_pids = {'1', '2'}
     hook.spec = {
@@ -58,8 +60,17 @@ def _verification_fixture(tmp_path, monkeypatch, *, task='nginx-request-logging'
         'native_tests_tree_sha256': hooks_module._tree_sha256(tests),
         'native_test_sh_sha256': hashlib.sha256(script.read_bytes()).hexdigest(),
     }
+    async def service_exec(*_args, **_kwargs):
+        return SimpleNamespace(return_code=0 if service_ok else 1,
+                               stdout='', stderr='configuration check')
+
     hook.trial = SimpleNamespace(task=SimpleNamespace(
-        paths=SimpleNamespace(tests_dir=tests)))
+        paths=SimpleNamespace(tests_dir=tests)),
+        agent_environment=SimpleNamespace(exec=service_exec))
+    from experiment_runner import pre_verifier_snapshot
+    monkeypatch.setattr(pre_verifier_snapshot, 'capture', lambda *_args, **_kwargs: {
+        'run_id': 'offline', 'rootfs_sha256': 'a' * 64,
+        'mounts_not_in_export': [], 'restores_running_services': False})
 
     async def same_container():
         return hook.container_id
@@ -83,6 +94,15 @@ def test_unchanged_nginx_service_releases_its_native_verifier(tmp_path, monkeypa
     receipt = json.loads((archive / 'verification_released.json').read_text())
     assert [row['pid'] for row in receipt['verifier_service_processes']] == [
         '10', '11', '12']
+    assert (archive / 'nginx_verifier_service_health.json').is_file()
+    assert (archive / 'pre_verifier_snapshot_identity.json').is_file()
+
+
+def test_nginx_processes_with_invalid_service_configuration_still_block(tmp_path, monkeypatch):
+    hook, archive = _verification_fixture(tmp_path, monkeypatch, service_ok=False)
+    with pytest.raises(RuntimeError, match='configuration invalid'):
+        asyncio.run(hook.verification_start(None))
+    assert not (archive / 'verification_released.json').exists()
 
 
 @pytest.mark.parametrize('task,top', [

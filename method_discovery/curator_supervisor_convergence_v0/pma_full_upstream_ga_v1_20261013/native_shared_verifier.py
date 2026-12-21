@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
+import shlex
 import subprocess
 from tempfile import TemporaryDirectory
 from experiment_runner.evaluation_cache import prepare_cached
 from experiment_runner.prepared_dependency_cache import (
     PROTOCOL as PREPARED_PROTOCOL, verify_bundle as verify_prepared_bundle,
-    restore as restore_prepared_bundle, SCHEMAS as PREPARED_SCHEMAS)
+    restore as restore_prepared_bundle, SCHEMAS as PREPARED_SCHEMAS,
+    verify_script_declarations)
 
 from harbor.models.trial.paths import EnvironmentPaths
 from harbor.verifier.verifier import Verifier
@@ -84,8 +87,23 @@ class NativeSharedVerifier(Verifier):
             raise RuntimeError('container evaluator bytes or file set differ')
         archive = Path(spec['archive_root'])
         ended = json.loads((archive / 'agent_end_native.json').read_text(encoding='utf-8'))
-        if ended.get('run_id') != spec['run_id'] or not ended.get('writers_stopped'):
+        if ended.get('run_id') != spec['run_id']:
             raise RuntimeError('native evaluator has no stopped agent identity')
+        if not ended.get('writers_stopped'):
+            from .pma_harbor_hooks import _docker_top_pids, _nginx_verifier_service
+            health_path = archive / 'nginx_verifier_service_health.json'
+            health = json.loads(health_path.read_text(encoding='utf-8')) if health_path.is_file() else {}
+            top = subprocess.run(['docker', 'top', ended['container_id'], '-eo',
+                                  'pid,stat,args'], capture_output=True, text=True, timeout=30)
+            allowed = ended.get('verifier_service_processes')
+            if (spec['task_id'] != 'nginx-request-logging' or
+                    health.get('run_id') != spec['run_id'] or
+                    health.get('return_code') != 0 or not isinstance(allowed, list) or
+                    not allowed or top.returncode or
+                    _nginx_verifier_service(top.stdout, sorted(
+                        _docker_top_pids(top.stdout, live_only=True) -
+                        set(ended['baseline_pids']))) != allowed):
+                raise RuntimeError('native Nginx service no longer matches verified lifecycle')
         _atomic(archive / 'native_evaluator_uploaded.json', {
             'run_id': spec['run_id'], 'container_id': ended['container_id'],
             'files': actual, 'source_commit': spec['official_source_git_commit'],
@@ -172,6 +190,7 @@ class NativeSharedVerifier(Verifier):
                         prepared = verify_prepared_bundle(cache, task=spec['task_id'],
                             image_digest=asset['repo_digest'], image_id=asset['image_id'],
                             original_sha256=required['tests/test.sh'], coverage=download.coverage)
+                        verify_script_declarations(original, download.coverage, prepared)
                         await restore_prepared_bundle(self.environment.exec,
                             self.environment.upload_file, cache, prepared, record)
                     except Exception as exc:
@@ -255,6 +274,14 @@ class NativeSharedVerifier(Verifier):
                 execution = {'command': str(command), 'status': 'started'}
                 executions.append(execution)
                 try:
+                    # Harbor's tee pipeline otherwise returns tee's exit code,
+                    # hiding a failing test subprocess.  No test bytes change.
+                    wrapped = 'bash -o pipefail -c ' + shlex.quote(kwargs.get('command', str(command)))
+                    if args:
+                        args = (wrapped, *args[1:])
+                    else:
+                        kwargs['command'] = wrapped
+                    execution['effective_wrapper'] = wrapped
                     result = await original_exec(*args, **kwargs)
                 except Exception as exc:
                     execution.update(status='unknown', error_type=type(exc).__name__)
@@ -299,11 +326,43 @@ class NativeSharedVerifier(Verifier):
                 if bootstrap is not None:
                     bootstrap['status'] = 'reports_missing'
                 raise RuntimeError('native evaluator report missing, incomplete or no tests executed')
+            rewards = getattr(result, 'rewards', None)
+            if (not isinstance(rewards, dict) or 'reward' not in rewards or
+                    isinstance(rewards['reward'], bool) or
+                    not isinstance(rewards['reward'], (int, float)) or
+                    not math.isfinite(rewards['reward'])):
+                raise RuntimeError('native evaluator reward missing or unparseable')
+            _atomic(archive / 'native_evaluation_validity.json', {
+                'run_id': spec['run_id'], 'script_executions': executions,
+                'tests_executed': True, 'reports_recovered': True,
+                'reward_parsed': True, 'reward': rewards['reward']})
             if bootstrap is not None:
                 bootstrap['status'] = 'evaluation_completed'
             return result
         finally:
             self.environment.exec = original_exec
+            # Harbor may throw before its normal verifier-directory download.
+            # Recover raw diagnostics while the container is still alive.
+            diagnostics = []
+            for name in ('test-stdout.txt', 'test-stderr.txt', 'ctrf.json',
+                         'reward.txt', 'reward.json'):
+                local = self.trial_paths.verifier_dir / name
+                error = None
+                if not local.is_file():
+                    try:
+                        await self.environment.service_download_file(
+                            source_path='/logs/verifier/' + name,
+                            target_path=local, service=None)
+                    except Exception as exc:
+                        error = type(exc).__name__
+                diagnostics.append({
+                    'name': name, 'present': local.is_file(),
+                    'bytes': local.stat().st_size if local.is_file() else None,
+                    'sha256': hashlib.sha256(local.read_bytes()).hexdigest()
+                              if local.is_file() else None,
+                    'recovery_error_type': error})
+            _atomic(archive / 'native_verifier_diagnostics_recovered.json', {
+                'run_id': spec['run_id'], 'files': diagnostics})
             if bootstrap is not None:
                 if bootstrap['status'] == 'ready':
                     bootstrap['status'] = 'test_entry_failed'

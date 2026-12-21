@@ -2,9 +2,11 @@
 
 import asyncio
 import json
+import socket
+import ssl
 from types import SimpleNamespace
 
-from worker_main import install_transport_audit
+from worker_main import install_transport_audit, transport_exception_metadata
 
 
 def test_signed_history_forwarded_but_not_written(tmp_path):
@@ -28,3 +30,16 @@ def test_signed_history_forwarded_but_not_written(tmp_path):
     assert "SYNTHETIC_PRIVATE_SIGNATURE" not in payload
     row = json.loads(payload)
     assert row["message_history"][0]["thinking_blocks"] == "[provider-private blocks excluded]"
+
+
+def test_transport_exception_chain_preserves_only_observable_stage_and_types():
+    for cause, phase in ((socket.gaierror('private DNS'), 'dns'),
+                         (ssl.SSLError('private TLS'), 'tls')):
+        try:
+            raise ConnectionError('private endpoint') from cause
+        except ConnectionError as exc:
+            row = transport_exception_metadata(exc)
+        assert row['transport_failure_phase'] == phase
+        assert 'private' not in json.dumps(row)
+    assert transport_exception_metadata(ConnectionError('private'))[
+        'transport_failure_phase'] == 'unknown'

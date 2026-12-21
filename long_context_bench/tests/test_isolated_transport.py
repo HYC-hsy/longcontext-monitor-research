@@ -6,6 +6,8 @@ from pathlib import Path
 import threading
 import http.client
 import http.server
+import socket
+import ssl
 
 import pytest
 
@@ -89,6 +91,25 @@ def test_local_base64_images_remain(config):
         'image_url': 'data:image/png;base64,AAAA'}]}]}).encode(), config)
 
 
+@pytest.mark.parametrize(('error', 'stage', 'expected'), [
+    (socket.gaierror('private hostname'), 'connect', 'dns'),
+    (ssl.SSLError('private certificate'), 'connect', 'tls'),
+    (ConnectionRefusedError('private address'), 'connect', 'connect_or_proxy_unknown'),
+    (OSError('private response'), 'response_headers', 'response_headers_or_upstream_unknown'),
+    (OSError('private stream'), 'response_stream', 'response_read'),
+])
+def test_failure_metadata_is_stage_specific_and_does_not_log_secrets(error, stage, expected):
+    phase, chain = t.failure_metadata(error, stage)
+    assert phase == expected
+    assert chain == [type(error).__name__]
+    output = io.StringIO()
+    with contextlib.redirect_stderr(output):
+        t.emit_transport_event(stage, status='error', request_id='a' * 32,
+                               failure_phase=phase, exception_chain=chain)
+    assert 'private' not in output.getvalue()
+    assert json.loads(output.getvalue())['request_id'] == 'a' * 32
+
+
 def test_stream_and_credentials_are_forwarded_without_url_control(monkeypatch, config):
     captured = {}
 
@@ -126,7 +147,9 @@ def test_stream_and_credentials_are_forwarded_without_url_control(monkeypatch, c
     try:
         conn = http.client.HTTPConnection(*server.server_address)
         conn.request('POST', '/v1/responses', b'{"model":"test-model"}',
-                     {'Authorization': 'Bearer attacker', 'Host': 'github.com'})
+                     {'Authorization': 'Bearer attacker', 'Host': 'github.com',
+                      'X-PMA-Transport-ID': 'a' * 32,
+                      'X-PMA-Attempt-Index': '7'})
         response = conn.getresponse()
         assert response.status == 200
         assert response.read() == b'data: first\n\ndata: last\n\n'
@@ -134,6 +157,8 @@ def test_stream_and_credentials_are_forwarded_without_url_control(monkeypatch, c
         assert captured['connected'] is True
         assert captured['headers']['Authorization'] == 'Bearer PRIVATE'
         assert 'Host' not in captured['headers']
+        assert 'X-PMA-Transport-ID' not in captured['headers']
+        assert 'X-PMA-Attempt-Index' not in captured['headers']
         conn.close()
     finally:
         server.shutdown()
@@ -168,7 +193,122 @@ def test_gateway_failure_diagnostic_records_stage_and_type_without_message(monke
         events = [json.loads(line) for line in diagnostic.getvalue().splitlines()]
         assert events[-1]['stage'] == 'connect'
         assert events[-1]['exception_type'] == 'ConnectionError'
+        assert events[-1]['failure_phase'] == 'connect_or_proxy_unknown'
+        assert len(events[-1]['request_id']) == 32
+        assert all(event['request_id'] == events[-1]['request_id'] for event in events)
         assert 'SECRET' not in diagnostic.getvalue()
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_local_502_has_same_internal_request_id_as_gateway_forward(monkeypatch):
+    captured = {}
+
+    class Response:
+        status = 502
+
+        def getheader(self, _key, default=None):
+            return default
+
+        def read1(self, _size):
+            return b''
+
+    class Connection:
+        def __init__(self, _socket_path):
+            pass
+
+        def connect(self):
+            pass
+
+        def request(self, _method, _target, body, headers):
+            captured.update(body=body, headers=headers)
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(t, 'UnixHTTPConnection', Connection)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), t.Handler)
+    server.mode, server.socket_path = 'local', '/synthetic/socket'
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    diagnostic = io.StringIO()
+    thread.start()
+    try:
+        conn = http.client.HTTPConnection(*server.server_address)
+        with contextlib.redirect_stderr(diagnostic):
+            conn.request('POST', '/v1/messages', b'{"model":"test"}')
+            response = conn.getresponse()
+            response.read()
+        assert response.status == 502
+        events = [json.loads(line) for line in diagnostic.getvalue().splitlines()]
+        assert events[0]['stage'] == 'local_response_headers'
+        assert events[0]['request_id'] == captured['headers']['X-PMA-Transport-ID']
+        assert events[0]['attempt_index'] == int(captured['headers']['X-PMA-Attempt-Index'])
+        assert captured['body'] == b'{"model":"test"}'
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_gateway_502_then_success_keeps_distinct_attempts_and_one_chain(monkeypatch, config):
+    state = {'connects': 0}
+
+    class Response:
+        status = 200
+
+        def getheader(self, _key, default=None):
+            return default
+
+        def read1(self, _size):
+            return b''
+
+    class Connection:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        def connect(self):
+            state['connects'] += 1
+            if state['connects'] == 1:
+                raise ConnectionRefusedError('private address')
+
+        def request(self, *_args, **_kwargs):
+            pass
+
+        def getresponse(self):
+            return Response()
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(t.http.client, 'HTTPSConnection', Connection)
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), t.Handler)
+    server.mode, server.config = 'gateway', config
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    diagnostic = io.StringIO()
+    thread.start()
+    try:
+        with contextlib.redirect_stderr(diagnostic):
+            statuses = []
+            for index in (1, 2):
+                conn = http.client.HTTPConnection(*server.server_address)
+                conn.request('POST', '/v1/responses', b'{"model":"test-model"}', {
+                    'X-PMA-Transport-ID': f'{index:032x}',
+                    'X-PMA-Attempt-Index': str(index)})
+                response = conn.getresponse()
+                statuses.append(response.status)
+                response.read()
+                conn.close()
+        assert statuses == [502, 200]
+        events = [json.loads(line) for line in diagnostic.getvalue().splitlines()]
+        assert [(event['request_id'], event['attempt_index']) for event in events
+                if event['stage'] == 'connect' and event['status'] == 'error'] == [
+                    (f'{1:032x}', 1)]
+        assert any(event['stage'] == 'response_stream_completed' and
+                   event['request_id'] == f'{2:032x}' and event['attempt_index'] == 2
+                   for event in events)
     finally:
         server.shutdown()
         server.server_close()

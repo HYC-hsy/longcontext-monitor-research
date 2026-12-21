@@ -9,10 +9,23 @@ import tempfile
 import unittest
 
 from .evaluation_cache import _archive_index
-from .prepared_dependency_cache import verify_bundle, restore
+from .prepared_dependency_cache import verify_bundle, restore, verify_script_declarations
 
 
 class PreparedDependencyCacheTests(unittest.TestCase):
+    def test_official_package_declarations_must_match_bundle(self):
+        uv = (b'#!/bin/bash\nuvx \\\n  -p 3.13 \\\n  -w pytest==8.4.1 \\\n'
+              b'  pytest --ctrf /logs/verifier/ctrf.json tests\n')
+        verify_script_declarations(uv, 'uvx', {'uv_wheels': ['pytest==8.4.1']})
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            verify_script_declarations(uv, 'uvx', {'uv_wheels': ['pytest==9.0.0']})
+        pip = b'#!/bin/bash\npip install pytest==8.4.1 --break-system-packages\n'
+        verify_script_declarations(pip, 'pip', {'pip_packages': ['pytest==8.4.1'],
+                                                  'pip_flags': ['--break-system-packages']})
+        with self.assertRaisesRegex(ValueError, 'differs'):
+            verify_script_declarations(pip, 'pip', {'pip_packages': ['pytest==9.0.0'],
+                                                     'pip_flags': ['--break-system-packages']})
+
     def test_pinned_bundle_and_offline_restore_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

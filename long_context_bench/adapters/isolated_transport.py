@@ -6,6 +6,7 @@ HTTP inside it, keeping both providers and all tool subprocesses network-less.
 import argparse
 import http.client
 import http.server
+import itertools
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import ssl
 import sys
 import threading
 import time
+import uuid
 from urllib.parse import urlsplit
 
 
@@ -102,7 +104,9 @@ def resolve_request(path, body, config, route_id=None):
     return _resolve_request(path, body, config, route_id)[:3]
 
 
-def emit_transport_event(stage, *, status='ok', exception_type=None, http_status=None):
+def emit_transport_event(stage, *, status='ok', exception_type=None, http_status=None,
+                         request_id=None, elapsed_ms=None, failure_phase=None,
+                         exception_chain=None, attempt_index=None):
     """Emit only whitelisted transport metadata; never payloads, URLs, or headers."""
     event = {
         'event': 'gateway_transport', 'timestamp': time.time(),
@@ -112,7 +116,50 @@ def emit_transport_event(stage, *, status='ok', exception_type=None, http_status
         event['exception_type'] = exception_type
     if isinstance(http_status, int):
         event['http_status'] = http_status
+    if request_id:
+        event['request_id'] = request_id
+    if attempt_index is not None:
+        event['attempt_index'] = attempt_index
+    if elapsed_ms is not None:
+        event['elapsed_ms'] = elapsed_ms
+    if failure_phase:
+        event['failure_phase'] = failure_phase
+    if exception_chain:
+        event['exception_chain_types'] = exception_chain
     print(json.dumps(event, separators=(',', ':')), file=sys.stderr, flush=True)
+
+
+def failure_metadata(exc, stage):
+    """Classify only observable exception types; never log exception messages."""
+    chain, seen = [], set()
+    current = exc
+    while current is not None and id(current) not in seen and len(chain) < 8:
+        seen.add(id(current))
+        chain.append(type(current).__name__)
+        current = current.__cause__ or current.__context__
+    if any(isinstance(item, socket.gaierror) for item in _exception_chain(exc)):
+        phase = 'dns'
+    elif any(isinstance(item, ssl.SSLError) for item in _exception_chain(exc)):
+        phase = 'tls'
+    elif stage == 'connect':
+        phase = 'connect_or_proxy_unknown'
+    elif stage == 'request_send':
+        phase = 'request_send'
+    elif stage == 'response_headers':
+        phase = 'response_headers_or_upstream_unknown'
+    elif stage == 'response_stream':
+        phase = 'response_read'
+    else:
+        phase = stage
+    return phase, chain
+
+
+def _exception_chain(exc):
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -128,6 +175,7 @@ class UnixHTTPConnection(http.client.HTTPConnection):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
+    _attempts = itertools.count(1)
 
     def log_message(self, *_):
         pass  # Never log payloads, credentials or model output.
@@ -136,6 +184,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
         conn = None
         started = False
         stage = 'resolve'
+        stage_start = time.monotonic()
+        request_id = (uuid.uuid4().hex if self.server.mode == 'local'
+                      else self.headers.get('X-PMA-Transport-ID'))
+        attempt_index = (next(self._attempts) if self.server.mode == 'local'
+                         else self.headers.get('X-PMA-Attempt-Index'))
+        if self.server.mode == 'gateway':
+            attempt_index = (int(attempt_index) if attempt_index and
+                             attempt_index.isdecimal() else None)
+        if self.server.mode == 'gateway' and (not request_id or
+                not re.fullmatch(r'[0-9a-f]{32}', request_id)):
+            request_id = uuid.uuid4().hex  # Older local transports remain usable.
         try:
             if self.headers.get('Transfer-Encoding'):
                 raise ValueError('A fixed Content-Length is required')
@@ -155,6 +214,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     raise ValueError('Unsupported endpoint')
                 conn = UnixHTTPConnection(self.server.socket_path)
                 target = self.path
+                headers['X-PMA-Transport-ID'] = request_id
+                headers['X-PMA-Attempt-Index'] = str(attempt_index)
             else:
                 # The frozen route header is both an internal route selector and a
                 # production application header.  Validate it, but do not consume it.
@@ -171,19 +232,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:
                     raise ValueError('Inference requires HTTPS')
                 target = parsed.path + ('?' + parsed.query if parsed.query else '')
-                emit_transport_event('resolved')
+                emit_transport_event('resolved', request_id=request_id,
+                    attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
             stage = 'connect'
+            stage_start = time.monotonic()
             conn.connect()
             if self.server.mode == 'gateway':
-                emit_transport_event('connected')
+                emit_transport_event('connected', request_id=request_id,
+                    attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
             stage = 'request_send'
+            stage_start = time.monotonic()
             conn.request('POST', target, body=body, headers=headers)
             if self.server.mode == 'gateway':
-                emit_transport_event('request_sent')
+                emit_transport_event('request_sent', request_id=request_id,
+                    attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
             stage = 'response_headers'
+            stage_start = time.monotonic()
             response = conn.getresponse()
             if self.server.mode == 'gateway':
-                emit_transport_event('response_headers_received', http_status=response.status)
+                emit_transport_event('response_headers_received', http_status=response.status,
+                    request_id=request_id, attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
+            else:
+                emit_transport_event('local_response_headers', http_status=response.status,
+                    request_id=request_id, attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
             # Redirects must never become a generic external fetch primitive.
             if 300 <= response.status < 400:
                 raise ValueError('Upstream redirects are forbidden')
@@ -196,22 +272,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
             started = True
             stage = 'response_stream'
+            stage_start = time.monotonic()
             while chunk := response.read1(65536):
                 self.wfile.write(chunk)
                 self.wfile.flush()
             if self.server.mode == 'gateway':
-                emit_transport_event('response_stream_completed', http_status=response.status)
+                emit_transport_event('response_stream_completed', http_status=response.status,
+                    request_id=request_id, attempt_index=attempt_index,
+                    elapsed_ms=round((time.monotonic() - stage_start) * 1000, 3))
         except (ValueError, KeyError, TypeError) as exc:
-            if self.server.mode == 'gateway':
-                emit_transport_event(stage, status='error', exception_type=type(exc).__name__)
+            phase, chain = failure_metadata(exc, stage)
+            emit_transport_event(stage, status='error', exception_type=type(exc).__name__,
+                request_id=request_id, attempt_index=attempt_index,
+                elapsed_ms=round((time.monotonic()-stage_start)*1000,3),
+                failure_phase=phase, exception_chain=chain)
             if not started:
                 self.send_error(400, str(exc))
         except Exception as exc:
-            if self.server.mode == 'gateway':
-                emit_transport_event(stage, status='error', exception_type=type(exc).__name__)
+            phase, chain = failure_metadata(exc, stage)
+            emit_transport_event(stage, status='error', exception_type=type(exc).__name__,
+                request_id=request_id, attempt_index=attempt_index,
+                elapsed_ms=round((time.monotonic()-stage_start)*1000,3),
+                failure_phase=phase, exception_chain=chain)
             if not started:
                 self.send_error(502, 'Isolated transport failed')
         finally:
+            if self.server.mode == 'local':
+                emit_transport_event('local_complete', request_id=request_id,
+                    attempt_index=attempt_index, http_status=None)
             if conn:
                 conn.close()
             self.close_connection = True

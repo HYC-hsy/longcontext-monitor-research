@@ -611,6 +611,31 @@ class NativeSharedTrialHooks(PMATrialHooks):
             text=True, capture_output=True, timeout=30)
         if gateway_state.returncode or gateway_state.stdout.strip() != 'false':
             raise RuntimeError('native model gateway stop unconfirmed')
+        # The gateway emits whitelist-only stage events to stderr.  Docker logs
+        # disappear with its container, so collect them before normal cleanup.
+        gateway_error = None
+        try:
+            gateway_log = await asyncio.to_thread(subprocess.run,
+                ['docker', 'logs', '--timestamps', gateway_ids[0]],
+                text=True, capture_output=True, timeout=30)
+        except (OSError, subprocess.SubprocessError) as exc:
+            gateway_log = None
+            gateway_error = type(exc).__name__
+        events = []
+        output = ((gateway_log.stdout or '') + '\n' + (gateway_log.stderr or '')
+                  if gateway_log is not None else '')
+        for line in output.splitlines():
+            _, _, payload = line.partition(' ')
+            try:
+                item = json.loads(payload)
+            except (TypeError, ValueError):
+                continue
+            if isinstance(item, dict) and item.get('event') == 'gateway_transport':
+                events.append(item)
+        _atomic(self.archive / 'gateway_transport_events.json', {
+            'run_id': self.spec['run_id'], 'gateway_container_id': gateway_ids[0],
+            'docker_logs_return_code': gateway_log.returncode if gateway_log else None,
+            'collection_error_type': gateway_error, 'events': events})
         registry = json.loads((self.archive / 'control_process_registry.json').read_text(
             encoding='utf-8'))
         if (registry.get('run_id') != self.spec['run_id'] or
@@ -755,6 +780,15 @@ class NativeSharedTrialHooks(PMATrialHooks):
                     _docker_top_pids(top.stdout, live_only=True) - self.baseline_pids
                     )) != verifier_service:
                 raise RuntimeError('native Nginx verifier service changed before evaluation')
+            health = await self.trial.agent_environment.exec(
+                'nginx -t', timeout_sec=30, user='root')
+            _atomic(self.archive / 'nginx_verifier_service_health.json', {
+                'run_id': self.spec['run_id'], 'return_code': health.return_code,
+                'stdout_sha256': hashlib.sha256((health.stdout or '').encode()).hexdigest(),
+                'stderr_sha256': hashlib.sha256((health.stderr or '').encode()).hexdigest(),
+                'service_processes': verifier_service})
+            if health.return_code:
+                raise RuntimeError('native Nginx verifier service configuration invalid')
         source = self.trial.task.paths.tests_dir
         if (_tree_sha256(source) != self.spec['native_tests_tree_sha256'] or
                 hashlib.sha256((source / 'test.sh').read_bytes()).hexdigest() !=
@@ -762,6 +796,21 @@ class NativeSharedTrialHooks(PMATrialHooks):
             raise RuntimeError('native shared evaluator source changed')
         if final_artifact_sources(self.spec):
             self.record_pre_verification_artifacts()
+        # Identical host-side capture for A and B.  Docker export contains real
+        # filesystem bytes, not mounted contents or live service state.
+        from experiment_runner.pre_verifier_snapshot import capture
+        try:
+            snapshot = await asyncio.to_thread(capture, self.container_id,
+                self.control / 'pre_verifier_private', run_id=self.spec['run_id'],
+                task_id=self.spec['task_id'])
+        except Exception as exc:
+            _atomic(self.archive / 'pre_verifier_snapshot_failure.json', {
+                'run_id': self.spec['run_id'], 'error_type': type(exc).__name__,
+                'private_root_kind': 'run_control_pre_verifier_private'})
+            raise
+        _atomic(self.archive / 'pre_verifier_snapshot_identity.json', {
+            key: value for key, value in snapshot.items()
+            if key not in {'mounts_not_in_export'}})
         _atomic(self.archive / 'verification_released.json', {
             'run_id': self.spec['run_id'], 'container_id': self.container_id,
             'source_tree_sha256': self.spec['native_tests_tree_sha256'],

@@ -28,6 +28,23 @@ class PMAAuditIntegrityError(BaseException):
     """Must cross the upstream `except Exception` phase-silence handler."""
 
 
+def transport_exception_metadata(exc: BaseException) -> dict:
+    """No URL or message text: a stage is known only when a type proves it."""
+    chain, seen, cause = [], set(), exc
+    while cause is not None and id(cause) not in seen and len(chain) < 8:
+        seen.add(id(cause))
+        chain.append(type(cause).__name__)
+        cause = cause.__cause__ or cause.__context__
+    phase = ('dns' if 'gaierror' in chain else
+             'tls' if any('SSL' in name or 'TLS' in name for name in chain) else
+             'response_read' if type(exc).__name__ == 'ReadError' else
+             'connect_or_proxy_unknown' if type(exc).__name__ == 'ConnectError'
+             else 'unknown')
+    return {'transport_error_type': type(exc).__name__,
+            'transport_exception_chain_types': chain,
+            'transport_failure_phase': phase}
+
+
 def append_private_audit(path: Path, row: dict) -> None:
     try:
         with path.open("a", encoding="utf-8") as stream:
@@ -129,8 +146,7 @@ def install_http_wire_audit(archive: Path, current_call: dict,
             row['request_sent'] = True
             response = await original_send(client, request, *args, **kwargs)
         except BaseException as exc:
-            row.update({"transport_error_type": type(exc).__name__,
-                        "ended_epoch": time.time()})
+            row.update(transport_exception_metadata(exc), ended_epoch=time.time())
             if sidecar is not None and capture_row is not None:
                 try:
                     sidecar._status({**capture_row, 'capture_status': 'transport_error',

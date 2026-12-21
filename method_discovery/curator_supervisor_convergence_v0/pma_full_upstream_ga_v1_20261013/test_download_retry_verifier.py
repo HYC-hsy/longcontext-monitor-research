@@ -44,7 +44,7 @@ class FakeEnvironment:
 
 
 class NativeDownloadBoundaryTests(unittest.TestCase):
-    def _run(self, fail_stage=None):
+    def _run(self, fail_stage=None, report_kind='passed'):
         from .download_retry import plan
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -81,17 +81,24 @@ class NativeDownloadBoundaryTests(unittest.TestCase):
                 await instance.environment.exec(
                     command='cd /logs/verifier/ && bash /tests/test.sh',
                     user='root', timeout_sec=60)
-                (verifier_dir / 'ctrf.json').write_text(json.dumps({'results': {
-                    'tests': [{'name': 'synthetic'}],
-                    'summary': {'tests': 1, 'passed': 1, 'failed': 0,
-                                'skipped': 0, 'pending': 0, 'other': 0}}}))
-                return {'synthetic': True}
+                if report_kind != 'missing':
+                    count = 0 if report_kind == 'empty' else 1
+                    failed = 1 if report_kind == 'failed' else 0
+                    (verifier_dir / 'ctrf.json').write_text(json.dumps({'results': {
+                        'tests': [{'name': 'synthetic'}] if count else [],
+                        'summary': {'tests': count, 'passed': count - failed,
+                                    'failed': failed, 'skipped': 0,
+                                    'pending': 0, 'other': 0}}}))
+                return SimpleNamespace(rewards={'reward': 0 if report_kind == 'failed' else 1})
 
             with patch.dict(os.environ, {'PMA_HARBOR_SPEC': str(spec_file)}), patch.object(
                     NativeSharedVerifier, '_resolve_tests', return_value=([root], None, None)), patch.object(
                     Verifier, 'verify', synthetic_super):
                 if fail_stage:
                     with self.assertRaisesRegex(Exception, 'uv_download'):
+                        asyncio.run(verifier.verify())
+                elif report_kind in {'missing', 'empty'}:
+                    with self.assertRaisesRegex(RuntimeError, 'no tests executed'):
                         asyncio.run(verifier.verify())
                 else:
                     asyncio.run(verifier.verify())
@@ -114,6 +121,19 @@ class NativeDownloadBoundaryTests(unittest.TestCase):
         self.assertEqual(sum('bash /tests/test.sh' in command for command in commands), 0)
         self.assertEqual(sum('bash /logs/verifier/download_retry_v1/test.sh' in command
                              for command in commands), 1)
+
+    def test_shell_zero_without_report_is_not_a_zero_score(self):
+        started, receipt, _ = self._run(report_kind='missing')
+        self.assertEqual(started, [True])
+        self.assertEqual(receipt['status'], 'reports_missing')
+
+    def test_empty_report_is_not_a_zero_score(self):
+        _, receipt, _ = self._run(report_kind='empty')
+        self.assertEqual(receipt['status'], 'reports_missing')
+
+    def test_valid_test_failure_retains_native_reward_zero(self):
+        _, receipt, _ = self._run(report_kind='failed')
+        self.assertEqual(receipt['status'], 'evaluation_completed')
 
 
 if __name__ == '__main__':

@@ -76,6 +76,30 @@ def verify_bundle(cache, *, task, image_digest, image_id, original_sha256,
     return manifest
 
 
+def verify_script_declarations(original: bytes, coverage: str, manifest: dict) -> None:
+    """A cache must install precisely the official script's declared packages.
+
+    The original test body and scorer remain byte-for-byte unchanged.  Unknown
+    declaration shapes fail closed instead of accepting a plausible cache.
+    """
+    if coverage in {'uvx', 'apt_curl_uvx'}:
+        packages = [item.decode('ascii') for item in re.findall(
+            rb'(?m)^  -w ([A-Za-z0-9_.+\-]+==[A-Za-z0-9_.+\-]+) \\\n', original)]
+        if not packages or packages != manifest.get('uv_wheels'):
+            raise ValueError('prepared uv package list differs from official script')
+    elif coverage == 'pip':
+        lines = [line for line in original.splitlines() if line.startswith(b'pip install ')]
+        if len(lines) != 1:
+            raise ValueError('official pip dependency declaration unavailable')
+        tokens = shlex.split(lines[0].decode('ascii'))[2:]
+        packages = [item for item in tokens if not item.startswith('--')]
+        flags = [item for item in tokens if item.startswith('--')]
+        if packages != manifest.get('pip_packages') or flags != manifest.get('pip_flags'):
+            raise ValueError('prepared pip package list differs from official script')
+    else:
+        raise ValueError('unsupported prepared dependency coverage')
+
+
 def _preflight_script(files):
     """Check only paths the archive will touch, not unrelated base-image links."""
     parents = set()
