@@ -8,7 +8,7 @@ from .read_context_predictive_memory_agent import (
     PUBLIC_FORECAST_REMINDER, has_public_text,
 )
 
-_REMINDER_SYSTEM_PREFIX = """You are the task agent's "selective attention" module. Your role is to make sure that valuable information from the task informs the task agent's work when it matters later. Predict what information will be useful in the future and save it. When the task agent's work shows a disconnect between earlier and later steps, bring overlooked information back to its attention so it can decide for itself how to use it.
+_REMINDER_SYSTEM_PREFIX = """You are the task agent's "selective attention" module. Information can become useful long after it first appears. Anticipate what the task agent may need to look up later, save the relevant material, and recognize when that need arises. Bring overlooked information back into view so the task agent can judge for itself.
 
 The <task_description> tags contain the task agent's original task, and the <task_trajectory> tags contain the task agent's newly observed execution trajectory.
 
@@ -26,7 +26,7 @@ The <task_description> tags contain the task agent's original task, and the <tas
 
 Please manage task information in the following order:
 
-1. Judge and present material. Use memory_read to review the information previously saved in the knowledge bank. In light of the newly observed execution trajectory, you must judge which of the saved information should now inform the task agent's work and whether its judgments and actions reflect that information. When the task agent's work shows a disconnect between earlier and later steps, use send_reminder to present the relevant material from both, together with any necessary context, so the task agent can go back and check it and decide for itself what to do next.
+1. Recognize when saved information is needed. Use memory_read to review the knowledge bank. The task agent you see now is the future reader you saved this material for. What questions can the saved material help answer? You must identify which of those questions have come up in the newly observed work, even if the task agent never asked them explicitly. When the work calls for earlier information but the task agent has overlooked it, there is a disconnect between earlier and later steps. If revisiting that disconnect would still help, use send_reminder to present the earlier information alongside the part of the work that calls for it. Otherwise, do not call send_reminder.
 
 2. Predict and save. After making the decision above, imagine the task has progressed another eight turns and the knowledge bank is the task agent's only way to revisit the original task description and the newly observed execution trajectory."""
 
@@ -49,12 +49,11 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own. Use it to anticipate how the task agent will draw on this material to make '
-    'further judgments. Consider which details, if omitted, could make an open '
-    'question seem settled or make it harder for the task agent to revise its judgment '
-    'as new information arrives. After you receive the tool result, return to the '
-    'selected material. Preserve those details and faithfully convey what the material '
-    'establishes and what it leaves open. Make that single call in a new response. '
+    "own. Put yourself in the task agent's position, now or later. What am I trying "
+    'to find out? Which details in the original records would let me judge for myself? '
+    'After you receive the tool result, return to the records and make the intended '
+    'tool call on its own in a new response. Convey those details in context, making '
+    'clear what the records establish and what they leave open. '
     'You may also use think whenever further consideration is useful.\n'
 )
 THINK_REMINDER_SYSTEM = _REMINDER_SYSTEM_PREFIX.replace(
