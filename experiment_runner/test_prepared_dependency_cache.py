@@ -9,10 +9,24 @@ import tempfile
 import unittest
 
 from .evaluation_cache import _archive_index
-from .prepared_dependency_cache import verify_bundle, restore, verify_script_declarations
+from .prepared_dependency_cache import (verify_bundle, restore,
+                                        verify_script_declarations, offline_effective_script)
 
 
 class PreparedDependencyCacheTests(unittest.TestCase):
+    def test_prepared_evaluator_stays_offline_without_changing_test_suffix(self):
+        original = (b'#!/bin/bash\nsource $HOME/.local/bin/env\n'
+                    b'uvx -p 3.13 pytest --ctrf /logs/verifier/ctrf.json tests\n')
+        effective = offline_effective_script(original, 'apt_curl_uvx')
+        self.assertTrue(effective.startswith(
+            b'#!/bin/bash\nexport UV_OFFLINE=1\n'
+            b'export UV_PYTHON_DOWNLOADS=never\n'
+            b'export UV_PYTHON_PREFERENCE=only-managed\n'))
+        self.assertEqual(effective.split(b'source $HOME/.local/bin/env\n', 1)[1],
+                         original.split(b'source $HOME/.local/bin/env\n', 1)[1])
+        with self.assertRaises(ValueError):
+            offline_effective_script(original, 'uncovered_original_once')
+
     def test_official_package_declarations_must_match_bundle(self):
         uv = (b'#!/bin/bash\nuvx \\\n  -p 3.13 \\\n  -w pytest==8.4.1 \\\n'
               b'  pytest --ctrf /logs/verifier/ctrf.json tests\n')

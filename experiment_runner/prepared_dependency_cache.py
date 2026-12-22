@@ -19,6 +19,20 @@ import uuid
 from .evaluation_cache import _archive_index
 
 PROTOCOL = 'prepared_dependency_bundle_v1'
+
+
+def offline_effective_script(effective: bytes, coverage: str) -> bytes:
+    """Keep the official test suffix intact while using the accepted offline bundle."""
+    if coverage not in {'apt_curl_uvx', 'uvx', 'pip'} or not effective.startswith(b'#!/bin/bash\n'):
+        raise ValueError('unsupported prepared evaluator script')
+    if b'\r' in effective:
+        raise ValueError('prepared evaluator script must use LF')
+    return (b'#!/bin/bash\nexport UV_OFFLINE=1\n'
+            b'export UV_PYTHON_DOWNLOADS=never\n'
+            b'export UV_PYTHON_PREFERENCE=only-managed\n' +
+            effective[len(b'#!/bin/bash\n'):])
+
+
 SCHEMAS = {
     'apt_curl_uvx': 'ga20-apt-uv-dependency-prototype-v1',
     'pip': 'ga20-pip-dependency-prototype-v1',

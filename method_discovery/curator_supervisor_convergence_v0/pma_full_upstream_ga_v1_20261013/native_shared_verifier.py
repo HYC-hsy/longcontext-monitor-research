@@ -14,7 +14,7 @@ from experiment_runner.evaluation_cache import prepare_cached
 from experiment_runner.prepared_dependency_cache import (
     PROTOCOL as PREPARED_PROTOCOL, verify_bundle as verify_prepared_bundle,
     restore as restore_prepared_bundle, SCHEMAS as PREPARED_SCHEMAS,
-    verify_script_declarations)
+    verify_script_declarations, offline_effective_script)
 
 from harbor.models.trial.paths import EnvironmentPaths
 from harbor.verifier.verifier import Verifier
@@ -127,6 +127,8 @@ class NativeSharedVerifier(Verifier):
                         if protocol == DOWNLOAD_PROTOCOL else None)
             effective = (download.effective if download is not None else
                          effective_script(original, task=spec['task_id']))
+            if protocol == PREPARED_PROTOCOL and download.coverage != 'uncovered_original_once':
+                effective = offline_effective_script(effective, download.coverage)
             if protocol == PREPARED_PROTOCOL and download.coverage not in PREPARED_SCHEMAS:
                 raise RuntimeError('official evaluator has no prepared dependency coverage')
             if hashlib.sha256(original).hexdigest() != required['tests/test.sh']:
