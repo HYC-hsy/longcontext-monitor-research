@@ -26,7 +26,7 @@ The <task_description> tags contain the task agent's original task, and the <tas
 
 Please manage task information in the following order:
 
-1. Recognize when saved information is needed. Use memory_read to review the knowledge bank. The task agent you see now is the future reader you saved this material for. What questions can the saved material help answer? You must identify which of those questions have come up in the newly observed work, even if the task agent never asked them explicitly. When the work calls for earlier information but the task agent has overlooked it, there is a disconnect between earlier and later steps. Imagine you can only highlight parts of the original task and execution records. Which parts, read together, would let the task agent see the disconnect for itself? If revisiting that disconnect would still help, use send_reminder to present those parts together, preserving their original meaning and any necessary context. Otherwise, do not call send_reminder.
+1. Recognize when saved information is needed. Use memory_read to review the knowledge bank. The task agent you see now is the future reader you saved this material for. What questions can the saved material help answer? You must identify which of those questions have come up in the newly observed work, even if the task agent never asked them explicitly. When the work calls for earlier information but the task agent has overlooked it, there is a disconnect between earlier and later steps. If revisiting that disconnect would still help, use send_reminder to present the earlier information alongside the part of the work that calls for it. Otherwise, do not call send_reminder.
 
 2. Predict and save. After making the decision above, imagine the task has progressed another eight turns and the knowledge bank is the task agent's only way to revisit the original task description and the newly observed execution trajectory."""
 
@@ -49,12 +49,11 @@ THINK_TOOL_DESCRIPTION = (
 )
 THINK_ACTION_PRINCIPLE = (
     '- Before each call to send_reminder or memory_add, you must first call think on its '
-    'own. Consider how the information fits together. If you could only highlight parts '
-    'of the original records, which would you mark for the task agent to reread together, '
-    'now or later? '
+    "own. Put yourself in the task agent's position, now or later. What am I trying "
+    'to find out? Which details in the original records would let me judge for myself? '
     'After you receive the tool result, return to the records and make the intended '
-    'tool call on its own in a new response. Present the highlighted details in context, '
-    'making clear what the records establish and what they leave open. '
+    'tool call on its own in a new response. Convey those details in context, making '
+    'clear what the records establish and what they leave open. '
     'You may also use think whenever further consideration is useful.\n'
 )
 THINK_REMINDER_SYSTEM = _REMINDER_SYSTEM_PREFIX.replace(
