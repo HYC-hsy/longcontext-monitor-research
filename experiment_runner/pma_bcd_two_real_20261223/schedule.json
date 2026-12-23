@@ -1,0 +1,145 @@
+{
+  "branch": "experiment/pma-f-judgment-context-engineering-20261222",
+  "historical_reference": {
+    "run": false,
+    "commit": "cc038c499f226c54ab899723499306311de5feb5",
+    "archive": "9a7c859de586ded7cd0eb45ad3cf585f7f2f0caf"
+  },
+  "execution": "serial",
+  "runs": [
+    {
+      "order": 1,
+      "version": "B",
+      "task": "financial-document-processor",
+      "commit": "896d69190d96442d3feebc283ec669e7848c0af8"
+    },
+    {
+      "order": 2,
+      "version": "C",
+      "task": "rstan-to-pystan",
+      "commit": "8dbc1790c1408c457caf1f78c175a403a7e80eda"
+    },
+    {
+      "order": 3,
+      "version": "D",
+      "task": "financial-document-processor",
+      "commit": "a7fba091f4b50859af5ee21f7af19db2168c1f6f"
+    },
+    {
+      "order": 4,
+      "version": "D",
+      "task": "rstan-to-pystan",
+      "commit": "a7fba091f4b50859af5ee21f7af19db2168c1f6f"
+    },
+    {
+      "order": 5,
+      "version": "C",
+      "task": "financial-document-processor",
+      "commit": "8dbc1790c1408c457caf1f78c175a403a7e80eda"
+    },
+    {
+      "order": 6,
+      "version": "B",
+      "task": "rstan-to-pystan",
+      "commit": "896d69190d96442d3feebc283ec669e7848c0af8"
+    }
+  ],
+  "versions": {
+    "B": {
+      "commit": "896d69190d96442d3feebc283ec669e7848c0af8",
+      "tree": "140235bbb6001abac988e9a955e24e1d1cf99334",
+      "highlight": true,
+      "forecast_dependency": false,
+      "system_sha256": {
+        "base": "07aaeb42687123420e2a3063c2bd6860cc5a05e91d39f8297f824a8e90d33f80",
+        "conditional": "bb8f25e10f438a4691757efa87bba450a4ebbb1ec2e974ba84aa3478af143210"
+      }
+    },
+    "C": {
+      "commit": "8dbc1790c1408c457caf1f78c175a403a7e80eda",
+      "tree": "aaceb53826279b3a8a2f14a9d06176a08c39c2eb",
+      "highlight": false,
+      "forecast_dependency": true,
+      "system_sha256": {
+        "base": "d47ff359c613d93819c099eb8df30af619250c305359fcafca10cdc085e6ce2e",
+        "conditional": "199f144f5634f87627b570af34482c95b69bfb1a39cf59c7076c88984306f3e0"
+      }
+    },
+    "D": {
+      "commit": "a7fba091f4b50859af5ee21f7af19db2168c1f6f",
+      "tree": "169785653bf75e66195791a84768285094d3db8d",
+      "highlight": true,
+      "forecast_dependency": true,
+      "system_sha256": {
+        "base": "6023e0a807a4caf84dcc9693b3f1f13b68a5fef1989bf018633132bf85e43dba",
+        "conditional": "af9661978758edaa3f2661f62f40be76d236f7dd346565dc1114e06fbd790b3c"
+      }
+    }
+  },
+  "runtime": {
+    "condition": "B",
+    "method": "pma-predictive-read-context",
+    "research_candidate": "pma_predictive_read_context_v1",
+    "dataset_commit": "2fd12b88aafdd04a52c298e3940bcb189f9766d6",
+    "harbor_commit": "459ff6ec99417589b7f679d14ddf3b3f0ae4f1dc",
+    "models": {
+      "task": {
+        "model": "claude-opus-5",
+        "max_tokens": 64000,
+        "temperature": 1,
+        "max_retries": 4
+      },
+      "pma": {
+        "model": "claude-opus-5-5",
+        "max_tokens": 8192,
+        "temperature": 1,
+        "max_retries": 8,
+        "provider": "anthropic",
+        "api_mode": "messages",
+        "thinking_type": "adaptive",
+        "reasoning_effort": "high",
+        "connect_timeout": null,
+        "read_timeout": 300
+      }
+    },
+    "pma_batch_rounds": 4,
+    "manager_continuation_mode": "receipt_only",
+    "think_buffer": true,
+    "runtime_policy": {
+      "agent_timeout": "uncapped",
+      "task_turns": "uncapped",
+      "verifier_timeout": "official"
+    },
+    "evaluation_bootstrap_protocol": "prepared_dependency_bundle_v1",
+    "harbor_whole_trial_retries": 0
+  },
+  "tasks": {
+    "financial-document-processor": {
+      "template": "templates/financial-document-processor.json",
+      "dependency_manifest_sha256": "15ad61dacc1de80e32f93dea6da7040a66a7c9ce289990f42b16151733ecad0c",
+      "assets": {
+        "image_tag": "alexgshaw/financial-document-processor:20251031",
+        "image_id": "sha256:ef6c9cfaaf14cdd200163008a188d5baa9f626f3bfb8d3e7d6f30c08518e6251",
+        "platform": "linux/amd64",
+        "native_verifier_seconds": 1200.0,
+        "public_task_tree_sha256": "5169f7751039d86e7d761a185315a1c68a1dfa7f04fcba4729a58d89ff5112d1",
+        "native_tests_tree_sha256": "d2681ece946cb84a3976361f1b8bc7c71ea65134dc579e1e72a9c9fd0f28ecfc",
+        "native_test_sh_sha256": "48abbda713ace5cee00dd28c7398959f28280062350eb88206a6697a28c72790"
+      }
+    },
+    "rstan-to-pystan": {
+      "template": "templates/rstan-to-pystan.json",
+      "dependency_manifest_sha256": "73505431aedb5e464100ff41298ae6a5ba0b514183dced271044cb41921d23f6",
+      "assets": {
+        "image_tag": "alexgshaw/rstan-to-pystan:20251031",
+        "image_id": "sha256:b23d48839408524326095c15ada4145c772b87646cf299022ff1f58c97baba91",
+        "platform": "linux/amd64",
+        "native_verifier_seconds": 1800.0,
+        "public_task_tree_sha256": "e38eae29f186645d6b604971d47470cef68ae5589166943cceaf15b931f2a6ac",
+        "native_tests_tree_sha256": "7dd69502c8cca7c98930958b49ecf264054076f4d0280da38bbce7cf8e3af85b",
+        "native_test_sh_sha256": "6c3d54c3e703202edf4ee93b0a67790225e215d2ce1b8d8027759f2152bbaf0d"
+      }
+    }
+  },
+  "prompt_source": "method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/vendor/pma_89e5c0d/src/memory_agent/memory/reminder_tool_memory_agent.py"
+}
