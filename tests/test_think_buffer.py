@@ -27,25 +27,26 @@ def names(request):
     return {tool['function']['name'] for tool in request['tools']}
 
 
-def test_think_prompt_links_reminders_and_saved_material_through_lookup_questions():
+def test_think_prompt_separates_attention_from_task_execution():
     principles, steps = THINK_REMINDER_SYSTEM.split('## 1. Recognize a disconnect between earlier and later steps')
     reminder, prediction = steps.split('## 2. Predict and save')
 
-    assert 'you must first call think on its own' in principles
+    assert 'You decide what deserves attention. The task agent decides what to do.' in principles
+    assert 'notes, reminders, and earlier summaries are not independent evidence' in principles
+    assert 'Immediately before each send_reminder or memory_add, call think on its own' in principles
     assert 'Before each call to send_reminder, first call memory_read' in principles
-    assert 'especially anything inconsistent with the current explanation or plan' in principles
 
-    assert 'which of the questions you anticipated have come up' in reminder
-    assert 'even if it never asked them explicitly' in reminder
+    assert 'a step the task agent has taken or is considering' in reminder
+    assert 'An unfinished step alone is not a disconnect.' in reminder
     assert reminder.index('- **think**') < reminder.index('- **send_reminder**')
+    assert 'the deciding condition and whether the record establishes it' in reminder
     assert 'If no reminder is needed, do not call send_reminder.' in reminder
 
     assert 'another eight turns' in prediction
     assert 'You must predict' in prediction
     assert prediction.index('- **think**') < prediction.index('- **memory_add**')
-    assert 'before seeing the answers' in prediction
-    assert 'Use those questions as headings.' in prediction
-    assert 'If the records answer only part of a question' in prediction
+    assert 'rediscover or guess' in prediction
+    assert 'leave unresolved questions open' in prediction
 
 
 def test_each_output_has_its_own_independent_think_and_exact_history():
