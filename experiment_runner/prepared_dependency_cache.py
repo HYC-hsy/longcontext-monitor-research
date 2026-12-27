@@ -21,15 +21,45 @@ from .evaluation_cache import _archive_index
 PROTOCOL = 'prepared_dependency_bundle_v1'
 
 
-def offline_effective_script(effective: bytes, coverage: str) -> bytes:
+UV_CACHE_PREFIX = 'root/.cache/uv'
+
+
+def new_verifier_uv_cache() -> str:
+    return '/tmp/ga-verifier-uv-' + uuid.uuid4().hex + '/cache'
+
+
+def _relocated_uv_files(files, destination):
+    if not re.fullmatch(r'/tmp/ga-verifier-uv-[a-f0-9]{32}/cache', destination):
+        raise ValueError('invalid isolated verifier cache path')
+    if files.get(UV_CACHE_PREFIX, {}).get('type') != 'directory':
+        raise ValueError('bundle has no uv cache directory')
+
+    def relocate(name, source, target):
+        if name == source or name.startswith(source + '/'):
+            return target + name[len(source):]
+        return name
+
+    return {relocate(name, UV_CACHE_PREFIX, destination[1:]):
+            ({**row, 'target': relocate(row['target'], '/' + UV_CACHE_PREFIX, destination)}
+             if row['type'] == 'symlink' else row)
+            for name, row in files.items()}
+
+
+def offline_effective_script(effective: bytes, coverage: str, *, verifier_uv_cache=None) -> bytes:
     """Keep the official test suffix intact while using the accepted offline bundle."""
     if coverage not in {'apt_curl_uvx', 'uvx', 'pip'} or not effective.startswith(b'#!/bin/bash\n'):
         raise ValueError('unsupported prepared evaluator script')
     if b'\r' in effective:
         raise ValueError('prepared evaluator script must use LF')
+    cache_env = b''
+    if verifier_uv_cache is not None:
+        if coverage != 'apt_curl_uvx' or not re.fullmatch(
+                r'/tmp/ga-verifier-uv-[a-f0-9]{32}/cache', verifier_uv_cache):
+            raise ValueError('invalid isolated verifier cache binding')
+        cache_env = ('export UV_CACHE_DIR=' + verifier_uv_cache + '\n').encode('ascii')
     return (b'#!/bin/bash\nexport UV_OFFLINE=1\n'
             b'export UV_PYTHON_DOWNLOADS=never\n'
-            b'export UV_PYTHON_PREFERENCE=only-managed\n' +
+            b'export UV_PYTHON_PREFERENCE=only-managed\n' + cache_env +
             effective[len(b'#!/bin/bash\n'):])
 
 
@@ -149,33 +179,52 @@ def _preflight_script(files):
     return ('\n'.join(lines + detach) + '\n').encode('utf-8')
 
 
-async def restore(exec_command, upload_file, cache, manifest, record):
+async def restore(exec_command, upload_file, cache, manifest, record, *, verifier_uv_cache=None):
     """Upload a verified bundle into this verifier, install offline, clean stage."""
     root = Path(cache['bundle_path'])
     remote = '/tmp/ga-eval-deps-' + uuid.uuid4().hex
+    files = manifest['files']
+    transform = ''
+    if verifier_uv_cache is not None:
+        if manifest['schema'] != SCHEMAS['apt_curl_uvx']:
+            raise ValueError('isolated cache unsupported for this bundle schema')
+        files = _relocated_uv_files(files, verifier_uv_cache)
+        # Relocate members and absolute cache-local link targets; keep paths
+        # to the pinned interpreter and relative cache links unchanged.
+        prefix = r'root/\.cache/uv\($\|/\)'
+        expression = (f'flags=rsh;s@^{prefix}@{verifier_uv_cache[1:]}\\1@;'
+                      f's@^/{prefix}@{verifier_uv_cache}\\1@')
+        transform = ' --transform=' + shlex.quote(expression)
 
     async def execute(stage, command):
         result = await exec_command(command=command, user='root', timeout_sec=600)
-        record({'stage': stage, 'protocol': PROTOCOL,
-                'return_code': result.return_code})
+        receipt = {'stage': stage, 'protocol': PROTOCOL, 'return_code': result.return_code}
+        if stage == 'cache_destination_preflight' and result.return_code == 3:
+            match = re.fullmatch(r'(unsafe parent|unsafe file|unsafe link|different link|unsafe directory): ([A-Za-z0-9_./+=-]+)',
+                                 (getattr(result, 'stderr', None) or '').strip())
+            if match:
+                receipt.update(conflict_kind=match[1], conflict_path=match[2])
+        record(receipt)
         if result.return_code:
             raise RuntimeError(stage + ' failed; dependency bundle not ready')
 
     await execute('cache_stage', 'mkdir -m 700 ' + remote)
     try:
+        if verifier_uv_cache is not None:
+            await execute('cache_isolated_directory', 'mkdir -m 700 -- ' + str(PurePosixPath(verifier_uv_cache).parent))
         await upload_file(source_path=root / 'payload.tar', target_path=remote + '/payload.tar')
         expected = manifest['payload_sha256']
         await execute('cache_readback',
                       f'echo "{expected}  {remote}/payload.tar" | sha256sum -c -')
         with TemporaryDirectory(prefix='ga-eval-preflight-') as temporary:
             script = Path(temporary) / 'preflight.sh'
-            script.write_bytes(_preflight_script(manifest['files']))
+            script.write_bytes(_preflight_script(files))
             await upload_file(source_path=script, target_path=remote + '/preflight.sh')
             await execute('cache_preflight_readback',
                 f'echo "{sha(script)}  {remote}/preflight.sh" | sha256sum -c -')
         await execute('cache_destination_preflight', 'sh ' + remote + '/preflight.sh')
         await execute('cache_restore',
-                      f'tar --no-same-owner -xf {remote}/payload.tar -C /')
+                      f'tar --no-same-owner{transform} -xf {remote}/payload.tar -C /')
         schema = manifest['schema']
         if schema == SCHEMAS['apt_curl_uvx']:
             debs = sorted('/' + name for name, row in manifest['files'].items()
@@ -215,7 +264,8 @@ async def restore(exec_command, upload_file, cache, manifest, record):
                    else 'uvx')
             await execute('cache_uv_offline_check',
                           'HOME=/root UV_OFFLINE=1 UV_PYTHON_DOWNLOADS=never '
-                          'UV_PYTHON_PREFERENCE=only-managed ' + uvx +
+                          'UV_PYTHON_PREFERENCE=only-managed ' +
+                          (f'UV_CACHE_DIR={verifier_uv_cache} ' if verifier_uv_cache else '') + uvx +
                           ' --offline -p 3.13 ' + wheels +
                           " python -c 'import sys; print(sys.version.split()[0])'")
     finally:
