@@ -29,24 +29,49 @@ def names(request):
 
 def test_think_prompt_separates_attention_from_task_execution():
     principles, steps = THINK_REMINDER_SYSTEM.split('## 1. Recognize a disconnect between earlier and later steps')
-    reminder, prediction = steps.split('## 2. Predict and save')
+    reminder, rest = steps.split('## 2. Predict and save')
+    prediction, rest = rest.split('## Where a note ends')
+    example, protocol = rest.split('## Tool calls')
 
     assert 'You decide what deserves attention. The task agent decides what to do.' in principles
+    assert 'what it missed and why it matters, the reminder is complete' in principles
+    assert 'the connection the records establish' in principles
+    assert 'say exactly what remains unknown' in principles
     assert 'notes, reminders, and earlier summaries are not independent evidence' in principles
-    assert 'Immediately before each send_reminder or memory_add, call think on its own' in principles
-    assert 'Before each call to send_reminder, first call memory_read' in principles
 
+    assert 'If you have only the assignment, go straight to step 2.' in reminder
     assert 'a step the task agent has taken or is considering' in reminder
     assert 'An unfinished step alone is not a disconnect.' in reminder
-    assert reminder.index('- **think**') < reminder.index('- **send_reminder**')
-    assert 'the deciding condition and whether the record establishes it' in reminder
+    assert 'show how far the evidence supports it' in reminder
     assert 'If no reminder is needed, do not call send_reminder.' in reminder
 
     assert 'another eight turns' in prediction
     assert 'You must predict' in prediction
-    assert prediction.index('- **think**') < prediction.index('- **memory_add**')
     assert 'rediscover or guess' in prediction
-    assert 'leave unresolved questions open' in prediction
+    assert 'even if today\'s explanation changes' in prediction
+    assert 'Earlier memory' in example and 'Entire reminder' in example
+
+    assert 'Before each call to send_reminder, first call memory_read' in protocol
+    assert 'Immediately before each send_reminder or memory_add, call think on its own' in protocol
+    assert 'draft only the note' in protocol
+    assert 'use the draft verbatim or delete' in protocol
+    assert 'skip the write' in protocol
+    assert 'plain-text reply and no tool calls' in protocol
+
+
+def test_receipt_only_wakes_publish_only_the_selected_draft_text():
+    record = 'Batch A was tested indoors.'
+    note = 'The report covers all settings. ' + record
+    a = make(read(), think(record), add(record), done(),
+             read('r2'), think(note + ' Move the test outside.', 't2'),
+             remind(note), done(), receipt_only_continuation=True)
+    first = run(a, task=record)
+    later = run(a, 'The report covers all settings.', 8, task=record)
+
+    assert not first.should_inject
+    assert record in receipts(a.llm.calls[5])[-1]['content']
+    assert later.context_for_action == note
+    assert [entry.content for entry in a.memory.knowledge] == [record]
 
 
 def test_each_output_has_its_own_independent_think_and_exact_history():
