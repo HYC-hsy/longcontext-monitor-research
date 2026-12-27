@@ -1,7 +1,6 @@
 """Independent think turns: synthetic responses and offline provider adapters."""
 import asyncio
 import copy
-import difflib
 import json
 
 import pytest
@@ -28,27 +27,25 @@ def names(request):
     return {tool['function']['name'] for tool in request['tools']}
 
 
-def test_think_prompt_preserves_step_one_and_asks_future_questions_before_saving():
-    plain_prefix, _ = REMINDER_TOOL_SYSTEM.split('2. Predict and save. ')
-    think_prefix, prediction = THINK_REMINDER_SYSTEM.split('2. Predict and save. ')
-    changes = list(difflib.ndiff(plain_prefix.splitlines(), think_prefix.splitlines()))
-    assert not any(line.startswith('- ') for line in changes)
-    additions = [line[2:] for line in changes if line.startswith('+ ')]
-    assert len(additions) == 2
-    assert additions[0].startswith('- think:')
-    assert 'you must first call think on its own' in additions[1]
-    assert prediction == (
-        "After making the decision above, imagine the task has progressed another eight "
-        "turns and the knowledge bank is the task agent's only way to revisit the original "
-        "task description and the newly observed execution trajectory. You must predict "
-        "which details from those records the task agent will need to draw on as it "
-        "continues or reassesses its work. Pay particular attention to details it could not "
-        "easily reconstruct from the results of its work alone. In the think call before "
-        "memory_add, express those needs as specific questions in the task "
-        "agent's own voice. Use memory_add to organize and save the material relevant to "
-        "those questions so the task agent can understand the situation at the time and "
-        "make its own judgments as if it had the original records in front of it.\n"
-    )
+def test_think_prompt_links_reminders_and_saved_material_through_lookup_questions():
+    principles, steps = THINK_REMINDER_SYSTEM.split('## 1. Recognize a disconnect between earlier and later steps')
+    reminder, prediction = steps.split('## 2. Predict and save')
+
+    assert 'you must first call think on its own' in principles
+    assert 'Before each call to send_reminder, first call memory_read' in principles
+    assert 'especially anything inconsistent with the current explanation or plan' in principles
+
+    assert 'which of the questions you anticipated have come up' in reminder
+    assert 'even if it never asked them explicitly' in reminder
+    assert reminder.index('- **think**') < reminder.index('- **send_reminder**')
+    assert 'If no reminder is needed, do not call send_reminder.' in reminder
+
+    assert 'another eight turns' in prediction
+    assert 'You must predict' in prediction
+    assert prediction.index('- **think**') < prediction.index('- **memory_add**')
+    assert 'before seeing the answers' in prediction
+    assert 'Use those questions as headings.' in prediction
+    assert 'If the records answer only part of a question' in prediction
 
 
 def test_each_output_has_its_own_independent_think_and_exact_history():
