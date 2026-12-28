@@ -1,4 +1,4 @@
-"""Verify or retrieve the public ZIPs and build the four isolated, pinned vendor copies."""
+"""Verify the public ZIPs and build isolated, pinned vendor copies."""
 from hashlib import sha256
 from io import BytesIO
 from pathlib import Path
@@ -6,7 +6,7 @@ import subprocess
 import sys
 from zipfile import ZipFile
 
-from launch import ROOT, VENDOR
+from launch import HERE, ROOT, VENDOR
 from replay import PLAN, check, digest, study
 
 
@@ -25,19 +25,24 @@ def prepare(inputs, copies):
                 f.write(data)
     if copies.resolve().is_relative_to(ROOT):
         raise ValueError('create fresh copies outside the checkout')
-    src = VENDOR / 'src'
-    archive = git('archive', '--format=zip', PLAN['kit1']+':'+src.as_posix())
     copies.mkdir(exist_ok=False, parents=True)
+    prepare_sources(copies, PLAN['kit1'], study.HERE, study.SYSTEMS)
+    prepare_sources(copies, PLAN['runtime'], HERE, {'TLR+S': PLAN['stop']})
+    print('Verified all source archives and prepared A, S, D, SD, TLR+S.')
+
+
+def prepare_sources(copies, commit, patches, configs):
+    src = VENDOR / 'src'
+    archive = git('archive', '--format=zip', commit+':'+src.as_posix())
     with ZipFile(BytesIO(archive)) as z:
-        for arm, config in study.SYSTEMS.items():
+        for arm, config in configs.items():
             target = copies / arm
             z.extractall(target / src)
             for name in config['patches']:
-                subprocess.run(['git', 'apply', str(study.HERE/name)], check=True, cwd=target)
+                subprocess.run(['git', 'apply', str(patches/name)], check=True, cwd=target)
             for name, expected in config['sources'].items():
                 path = target / src / 'memory_agent/memory' / name
                 check(digest(path.read_text(encoding='utf-8')), expected, name)
-    print('Verified all source archives and prepared A, S, D, SD.')
 
 
 if __name__ == '__main__':

@@ -11,10 +11,11 @@ from unittest.mock import patch
 os.environ['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
 import httpx
 from harbor.llms import lite_llm
+from launch import writer_snapshot
 from memory_agent.memory import reminder_tool_memory_agent as module
 from observer_view import projector
 from litellm.llms.anthropic.chat.transformation import AnthropicConfig
-from replay import PLAN, SESSIONS, check, load, one, session, study
+from replay import PLAN, SESSIONS, check, expected_system, load, one, session, source_group, study
 
 PROFILE = dict(provider='anthropic', api_mode='messages', model='claude-opus-5-5',
     apibase='https://example.invalid', apikey='synthetic', max_tokens=8192, temperature=1,
@@ -39,13 +40,31 @@ def read(directory, name):
         return list(map(json.loads, f))
 
 
+def mock_writer(root, row, inputs):
+    ref = int(row['carry_from'])
+    writer = session(ref)
+    directory = root / str(ref).zfill(3)
+    directory.mkdir()
+    bank = inputs[writer['case']][3]
+    with (directory/'wakes.jsonl').open('w', encoding='utf-8') as stream:
+        for index, step in enumerate(writer['wakes'].split('+')):
+            after = bank + [(f'fixture{index+1}', f'Example from W{step}')]
+            record = dict(wake=int(step), before=bank, after=after, outcome='wake_no_tool', delivered=False)
+            print(json.dumps(record), file=stream)
+            bank = after
+    saved = dict(session=ref, schedule=PLAN['sessions_sha256'], bank=bank)
+    (directory/'complete.json').write_text(json.dumps(saved), encoding='utf-8')
+    completed = writer_snapshot(root, row)
+    check(completed[ref][-1][0], 'fixture1', 'only the first snapshot')
+    return completed
+
+
 async def test_session(directory, number, logdir, inputs):
     row = session(number)
     old = row['stage'] == 'notes'
     key, arm = row['case'], row['arm']
     options = {} if old else PLAN['options'][arm]
-    expected = (study.SYSTEMS[arm] if old else PLAN['systems'][
-        'role' if PLAN['options'][arm].get('independent_role') else 'original'])
+    expected = expected_system(row)
     steps = list(map(int, row['wakes'].split('+')))
     replies = list(script(steps, expected.get('think_buffer', True)))
     sent = []
@@ -75,7 +94,8 @@ async def test_session(directory, number, logdir, inputs):
     completed = {}
     if row['carry_from']:
         ref = int(row['carry_from'])
-        completed[ref] = inputs[session(ref)['case']][3] + [('fixture1', 'Prior writer.')]
+        with tempfile.TemporaryDirectory() as mock_root:
+            completed = mock_writer(Path(mock_root), row, inputs)
     with patch.object(lite_llm.litellm, 'acompletion', complete), \
             patch.object(httpx.AsyncClient, 'send', httpx.AsyncClient.send):
         final = await one(PROFILE, number, directory, completed, logdir)
@@ -91,7 +111,9 @@ async def test_session(directory, number, logdir, inputs):
     if row['stage']=='start':
         check(results[0]['before'], [], 'fresh bank')
     if row['carry_from']:
-        check(results[0]['before'][-1], ['fixture1', 'Prior writer.'], 'handoff')
+        check(results[0]['before'], completed[ref], 'handoff')
+    if row['prefix_only']:
+        check(results[0]['before'], list(map(list, inputs[row['prefix_only']][3])), 'prefix only')
     calls = read(logdir, 'memory_payload')
     check(len(calls), len(replies), 'tool loop')
     wire = read(logdir, 'memory_http_wire')
@@ -132,15 +154,15 @@ async def test_session(directory, number, logdir, inputs):
 
 
 async def main(group, directory):
-    inputs = load(directory) if group=='new' else study.load_cases(directory)
+    inputs = study.load_cases(directory) if group in study.SYSTEMS else load(directory)
     count = wakes = calls = 0
     with tempfile.TemporaryDirectory() as tmp:
         for i, r in enumerate(SESSIONS, 1):
-            if (r['stage']=='notes' and group==r['arm']) or (r['stage']!='notes' and group=='new'):
+            if source_group(r) == group:
                 calls += await test_session(directory, i, Path(tmp)/str(i), inputs)
                 count += 1
                 wakes += len(r['wakes'].split('+'))
-    check(count, {'A':22, 'S':7, 'D':7, 'SD':7, 'new':106}[group], 'session count')
+    check(count, {'A':22, 'S':7, 'D':7, 'SD':7, 'new':135, 'TLR+S':17}[group], 'session count')
     print(group, count, 'sessions', wakes, 'wakes', calls, 'mock requests matched')
 
 

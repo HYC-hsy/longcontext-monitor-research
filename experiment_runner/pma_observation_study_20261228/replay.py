@@ -19,6 +19,21 @@ check(digest((study.HERE / 'plan.json').read_text(encoding='utf-8')),
 SESSIONS = list(csv.DictReader(SCHEDULE.splitlines()))
 
 
+def source_group(row):
+    if row['stage'] == 'notes' or row['arm'] == 'TLR+S':
+        return row['arm']
+    return 'new'
+
+
+def expected_system(row):
+    if row['stage'] == 'notes':
+        return study.SYSTEMS[row['arm']]
+    if row['arm'] == 'TLR+S':
+        return PLAN['systems']['role_stop']
+    role = PLAN['options'][row['arm']].get('independent_role')
+    return PLAN['systems']['role' if role else 'original']
+
+
 def session(number):
     row = SESSIONS[number-1]
     check(int(row['session']), number, 'session number')
@@ -65,8 +80,6 @@ def load(directory):
     for source in study.PLAN['sources']:
         with ZipFile(Path(directory) / Path(source['path']).name) as z:
             for key, spec in source['cuts'].items():
-                if key == 'f2':
-                    continue
                 task, _, _, bank = cases[key]
                 root = spec['root']
                 if key in PLAN['historical_banks']:
@@ -99,20 +112,42 @@ def load(directory):
     return views
 
 
-def prepare(llm, row, views):
+def reader_bank(row, views, completed):
+    key = row['case']
+    early = key[0] + '1'
+    task, _, step, prefix = views[early]
+    check((task, step + 12), (views[key][0], views[key][2]), 'reader task and gap')
+    if row['prefix_only']:
+        check((row['prefix_only'], row['carry_from']), (early, ''), 'reader control')
+        return prefix
+    ref = int(row['carry_from'])
+    writer = session(ref)
+    check(writer['case'], early, 'reader source')
+    if row['arm'] != 'A':
+        check(writer['arm'], row['arm'], 'same-arm reader')
+    rows = completed[ref]
+    check([tuple(x) for x in rows[:len(prefix)]], prefix, 'reader prefix')
+    return rows
+
+
+def prepare(llm, row, views, completed=None):
     """One manager per session. Preserve real history and all writes between its wakes."""
     import observer_view
     import pma_model_profile
     from memory_agent.memory import reminder_tool_memory_agent as module
     from memory_agent.memory.universal_memory import MemoryEntry
     from pma_model_profile import READ_CONTEXT, observation_settings
+    sources = PLAN['source_files']
+    if row['arm'] == 'TLR+S':
+        sources = {**sources, **PLAN['stop']['sources']}
+        check(digest(module.THINK_REMINDER_SYSTEM), study.SYSTEMS['S']['base'], 'same S rule')
     for source in (module, observer_view, pma_model_profile):
         path = Path(source.__file__)
-        check(digest(path.read_text(encoding='utf-8')), PLAN['source_files'][path.name], path.name)
+        check(digest(path.read_text(encoding='utf-8')), sources[path.name], path.name)
     opts = observation_settings({'observation': PLAN['options'][row['arm']]}, READ_CONTEXT)
     role = opts.get('independent_role', False)
     system = module.INDEPENDENT_SYSTEM if role else module.THINK_REMINDER_SYSTEM
-    expected = PLAN['systems']['role' if role else 'original']
+    expected = expected_system(row)
     check(digest(system), expected['base'], 'system')
     check(digest(system+'\n\n'+module.PUBLIC_FORECAST_REMINDER), expected['conditional'], 'soft')
     check(digest(module._ASSIGNMENT_BRIEF), PLAN['brief'], 'initial brief')
@@ -123,9 +158,11 @@ def prepare(llm, row, views):
     task, _, step, initial = views[key]
     a.set_phase1_context(task=task, trajectory='')
     if row['stage'] != 'start':
-        a.pin_assignment()  # identical protected task, no earlier manager dialogue
+        a.pin_assignment()
+        if row['stage'] == 'reader':
+            initial = reader_bank(row, views, completed)
         a.memory.knowledge.extend(MemoryEntry(id=i, content=t) for i,t in initial)
-        if key in PLAN['historical_banks']:
+        if row['stage'] != 'reader' and key in PLAN['historical_banks']:
             check(digest(a._format_memory_bank()), PLAN['historical_banks'][key], 'exact read')
     elif opts.get('start') == 'pinned':
         a.pin_assignment()
@@ -182,7 +219,7 @@ async def one(profile, number, directory, completed, logdir):
         check(str(n), row['wakes'], 'old wake')
         steps = [(n, None, None)]
     else:
-        agent, steps = prepare(llm, row, load(directory))
+        agent, steps = prepare(llm, row, load(directory), completed)
     logdir = Path(logdir)
     logdir.mkdir(parents=True, exist_ok=False)
     host = SimpleNamespace(_memory_llm=llm, _memory_agent=agent, _research_candidate=READ_CONTEXT)
