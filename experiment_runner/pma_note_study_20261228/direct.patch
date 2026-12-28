@@ -1,0 +1,80 @@
+--- a/method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/vendor/pma_89e5c0d/src/memory_agent/memory/reminder_tool_memory_agent.py
++++ b/method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/vendor/pma_89e5c0d/src/memory_agent/memory/reminder_tool_memory_agent.py
+@@ -48,5 +48,5 @@
+     'or send content to the task agent. The note remains in your conversation history.'
+ )
+-THINK_REMINDER_SYSTEM = """You are the task agent's selective attention module. Write margin notes on its work. Save what it may need much later. Bring back what it needs now but has overlooked.
++_NOTE_BODY = """You are the task agent's selective attention module. Write margin notes on its work. Save what it may need much later. Bring back what it needs now but has overlooked.
+
+ **Once the task agent can see what it missed and why it matters, the reminder is complete. End that note there, even if the task is still blocked.** You decide what deserves attention. The task agent decides what to do.
+@@ -89,8 +89,13 @@
+
+ - Before each call to send_reminder, first call memory_read. All reminders are delivered in call order when the wake ends normally.
+-- Immediately before each send_reminder or memory_add, call think on its own. In `thought`, draft only the note, exactly as the reader should see it. This draft does not verify, save or send anything.
++"""
++_NOTE_END = "- When no notes remain to send or save, end this wake with a short plain-text reply and no tool calls.\n"
++
++DIRECT_NOTE_SYSTEM = _NOTE_BODY + """- Write the note directly in `content`. Make each send_reminder or memory_add call on its own. Keep the brief explanation of what you chose and why outside `content`.
++""" + _NOTE_END
++
++THINK_REMINDER_SYSTEM = _NOTE_BODY + """- Immediately before each send_reminder or memory_add, call think on its own. In `thought`, draft only the note, exactly as the reader should see it. This draft does not verify, save or send anything.
+ - After the receipt, compare the draft with the record. For `content`, use the draft verbatim or delete unsupported or unnecessary passages. Add nothing. If nothing useful remains, skip the write. Otherwise make that single tool call in a new response. Keep the brief explanation of what you chose and why outside `content`.
+-- When no notes remain to send or save, end this wake with a short plain-text reply and no tool calls.
+-"""
++""" + _NOTE_END
+
+ THINK_TOOL = {
+@@ -139,6 +144,6 @@
+         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
+             raise ValueError('max_wake_rounds must be None or an integer of at least 3')
+-        if receipt_only_continuation and not think_buffer:
+-            raise ValueError('receipt-only continuation requires think_buffer')
++        # Replay only. This combination was previously invalid. The host defaults are unchanged.
++        self._direct_notes = receipt_only_continuation and not think_buffer
+         self._receipt_only_continuation = receipt_only_continuation
+         self._think_buffer = think_buffer
+@@ -194,13 +199,18 @@
+         error_rounds = empty_rounds = 0
+         thought_ready = False
++        exclusive = {'think', 'send_reminder', 'memory_add'} if self._think_buffer else None
++        if self._direct_notes:
++            exclusive = {'send_reminder', 'memory_add'}
+         while True:
+-            if (self._think_buffer and self._max_wake_rounds is not None
++            if ((self._think_buffer or self._direct_notes) and self._max_wake_rounds is not None
+                     and len(self._unified_rounds) >= self._max_wake_rounds):
+                 raise PMAWakeBudgetExhausted(
+-                    f'think-buffer wake exceeded {self._max_wake_rounds} model calls')
++                    f'manager wake exceeded {self._max_wake_rounds} model calls')
+             allowed = None
+             if self._think_buffer and not thought_ready:
+                 allowed = {'memory_read', 'think'}
+             system = THINK_REMINDER_SYSTEM if self._think_buffer else REMINDER_TOOL_SYSTEM
++            if self._direct_notes:
++                system = DIRECT_NOTE_SYSTEM
+             if self._p1_public_text_missing:
+                 system += '\n\n' + PUBLIC_FORECAST_REMINDER
+@@ -211,5 +221,5 @@
+                 tools=tools, message_history=prior)
+             operations, _ = self._record_p1_response(response, allowed_tools=allowed,
+-                exclusive_tools={'think', 'send_reminder', 'memory_add'} if self._think_buffer else None)
++                exclusive_tools=exclusive)
+             self._phase1_operations.extend(operations)
+             if operations:
+@@ -235,4 +245,6 @@
+                     think_buffer=True, thought_ready=thought_ready,
+                     max_wake_rounds=self._max_wake_rounds)
++            if self._direct_notes:
++                self._unified_rounds[-1].update(think_buffer=False, max_wake_rounds=self._max_wake_rounds)
+             if completed:
+                 return response
+--- a/method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/vendor/pma_89e5c0d/src/memory_agent/memory/read_context_predictive_memory_agent.py
++++ b/method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013/vendor/pma_89e5c0d/src/memory_agent/memory/read_context_predictive_memory_agent.py
+@@ -355,4 +355,7 @@
+             batch_error = ('think, send_reminder and memory_add require separate responses, '
+                            'with a fresh think before each write; no calls in this batch were executed')
++            if "think" not in exclusive_tools:
++                batch_error = ("Send each send_reminder or memory_add in a separate response. "
++                               "No calls in this batch were executed.")
+         operations, results = [], []
+         for call_id, name, args in parsed:
