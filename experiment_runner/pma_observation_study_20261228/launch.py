@@ -13,7 +13,7 @@ VENDOR = STAGE / 'vendor/pma_89e5c0d'
 sys.path.insert(0, str(ROOT))
 os.environ['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
 
-from replay import PLAN, check, one, session
+from replay import PLAN, SESSIONS, check, one, session
 
 
 def bind(group, copies):
@@ -62,7 +62,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--check', choices=['A', 'S', 'D', 'SD', 'new'])
-    mode.add_argument('--run-session', type=int, choices=range(1, 84))
+    mode.add_argument('--run-session', type=int, choices=range(1, len(SESSIONS)+1))
     parser.add_argument('--inputs', type=Path, required=True)
     parser.add_argument('--copies', type=Path, required=True)
     parser.add_argument('--private', type=Path)

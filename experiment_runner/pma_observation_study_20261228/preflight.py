@@ -12,6 +12,7 @@ os.environ['LITELLM_LOCAL_MODEL_COST_MAP'] = 'True'
 import httpx
 from harbor.llms import lite_llm
 from memory_agent.memory import reminder_tool_memory_agent as module
+from observer_view import projector
 from litellm.llms.anthropic.chat.transformation import AnthropicConfig
 from replay import PLAN, SESSIONS, check, load, one, session, study
 
@@ -42,6 +43,7 @@ async def test_session(directory, number, logdir, inputs):
     row = session(number)
     old = row['stage'] == 'notes'
     key, arm = row['case'], row['arm']
+    options = {} if old else PLAN['options'][arm]
     expected = (study.SYSTEMS[arm] if old else PLAN['systems'][
         'role' if PLAN['options'][arm].get('independent_role') else 'original'])
     steps = list(map(int, row['wakes'].split('+')))
@@ -100,21 +102,32 @@ async def test_session(directory, number, logdir, inputs):
               for t in r['tool_results']), True, 'receipts')
     check([q['cycle_step'] for q in calls if q['prompt']], steps, 'initial prompts')
     for q in calls:
+        w = q['cycle_step']
+        mode = options.get('commission', 'none')
+        tail = module.wake_commission(mode, w == 1) if mode != 'none' else ''
+        messages = [m['content'][0]['text'] for m in q['message_history'] if m['role']=='user']
+        if q['prompt']:
+            messages.append(q['prompt'])
+        active = [m for m in messages if '## Your task as the information manager' in m]
+        check(len(active), int(bool(tail)), 'one active commission')
+        if tail:
+            check(active[0].endswith(tail), True, 'active text through tool calls')
         if q['prompt'] is None:
             check(q['message_history'][-1]['role'], 'tool', 'receipt-only')
             continue
-        w = q['cycle_step']
         k = key[0]+'8' if w==8 else key
         original = '<task_description>\n' + inputs[k][0] + '\n</task_description>'
+        if options.get('work_view'):
+            original = "## Task agent's assignment\n\n" + original
+        if options.get('start') == 'brief':
+            original = module._ASSIGNMENT_BRIEF + '\n\n' + original
         if w==1:
-            check(q['prompt'].endswith(original), True, 'original')
-            prefix = q['prompt'].removesuffix(original)
-            brief = module._ASSIGNMENT_BRIEF + '\n\n' if arm=='B' else ''
-            check(prefix, brief, 'brief')
+            check(q['prompt'], original + tail, 'initial assignment')
         else:
-            check(q['message_history'][0]['content'][0]['text'].endswith(original), True, 'anchor')
-            shown = inputs[k][2 if arm in ('V','VR') else 1]
-            check(q['prompt'], '<task_trajectory>\n'+shown+'\n</task_trajectory>', 'visible input')
+            check(q['message_history'][0]['content'][0]['text'], original, 'anchor')
+            shown = inputs[k][1] if old else inputs[k][1][projector(options)]
+            header = "## Task agent's recent work\n\n" if options.get('work_view') else ''
+            check(q['prompt'], header+'<task_trajectory>\n'+shown+'\n</task_trajectory>'+tail, 'visible input')
     return len(calls)
 
 
@@ -127,7 +140,7 @@ async def main(group, directory):
                 calls += await test_session(directory, i, Path(tmp)/str(i), inputs)
                 count += 1
                 wakes += len(r['wakes'].split('+'))
-    check(count, {'A':22, 'S':7, 'D':7, 'SD':7, 'new':40}[group], 'session count')
+    check(count, {'A':22, 'S':7, 'D':7, 'SD':7, 'new':106}[group], 'session count')
     print(group, count, 'sessions', wakes, 'wakes', calls, 'mock requests matched')
 
 

@@ -59,7 +59,7 @@ def _bank(z, root, name, cut):
 
 def load(directory):
     """Original cuts, two extra W8 batches and only pre-existing delivery records."""
-    from observer_view import render
+    from observer_view import render, render_work
     cases = study.load_cases(directory)
     views = {}
     for source in study.PLAN['sources']:
@@ -90,18 +90,23 @@ def load(directory):
                              if r['delivered'] and step-3 <= r['actor_attempt'] <= step}
                     shown = render(rounds, notes)
                     check(shown.count('"earlier_manager_note":'), len(notes), 'historical notes')
-                    views[name] = (t, text, shown, step, bank if name==key else None)
-    views['m'] = (*views['c'][:4], cases['m'][3])
+                    work = render_work(rounds, notes)
+                    check('Source record\n' in work, False, 'unexpected view fallback')
+                    check(digest(work), PLAN['work_sha256'][name], name)
+                    formats = {None: text, render: shown, render_work: work}
+                    views[name] = (t, formats, step, bank if name==key else None)
+    views['m'] = (*views['c'][:3], cases['m'][3])
     return views
 
 
 def prepare(llm, row, views):
     """One manager per session. Preserve real history and all writes between its wakes."""
     import observer_view
+    import pma_model_profile
     from memory_agent.memory import reminder_tool_memory_agent as module
     from memory_agent.memory.universal_memory import MemoryEntry
     from pma_model_profile import READ_CONTEXT, observation_settings
-    for source in (module, observer_view):
+    for source in (module, observer_view, pma_model_profile):
         path = Path(source.__file__)
         check(digest(path.read_text(encoding='utf-8')), PLAN['source_files'][path.name], path.name)
     opts = observation_settings({'observation': PLAN['options'][row['arm']]}, READ_CONTEXT)
@@ -113,9 +118,9 @@ def prepare(llm, row, views):
     check(digest(module._ASSIGNMENT_BRIEF), PLAN['brief'], 'initial brief')
     cap = study.PLAN['max_calls_per_wake']
     a = module.ReminderToolMemoryAgent(llm=llm, think_buffer=True, max_wake_rounds=cap,
-        receipt_only_continuation=True, brief=opts.get('start')=='brief', independent_role=role)
+        receipt_only_continuation=True, **pma_model_profile.observer_kwargs(opts))
     key = row['case']
-    task, _, _, step, initial = views[key]
+    task, _, step, initial = views[key]
     a.set_phase1_context(task=task, trajectory='')
     if row['stage'] != 'start':
         a.pin_assignment()  # identical protected task, no earlier manager dialogue
@@ -134,9 +139,9 @@ def prepare(llm, row, views):
         if wake == 1:
             steps.append((1, task, ''))
         else:
-            t, raw, shown, n, _ = views[key if wake==step else key[0]+'8']
+            t, formats, n, _ = views[key if wake==step else key[0]+'8']
             check((task, wake), (t, n), 'session progression')
-            steps.append((wake, task, shown if opts.get('source_view') else raw))
+            steps.append((wake, task, formats[observer_view.projector(opts)]))
     return a, steps
 
 
