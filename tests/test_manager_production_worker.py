@@ -14,14 +14,19 @@ from test_predictive_tool_recovery import block_network  # noqa: F401
 from worker_main import serve
 
 
-@pytest.mark.parametrize('save', [False, True])
-def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save):
+@pytest.mark.parametrize('save,options', [
+    (False, {}), (True, {}), (True, {'start': 'brief'}),
+    (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
+])
+def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save, options):
+    pinned = options.get('start') == 'pinned'
+    wakes = 1 if pinned else 2
     requests, responses = tmp_path / 'spool' / 'requests', tmp_path / 'spool' / 'responses'
     requests.mkdir(parents=True)
     responses.mkdir()
     private = tmp_path / 'private'
     profile_path = tmp_path / 'synthetic-profile.json'
-    encoded = json.dumps({'pma_model': profile()}).encode()
+    encoded = json.dumps({'pma_model': profile(**({'observation': options} if options else {}))}).encode()
     profile_path.write_bytes(encoded)
     monkeypatch.setenv('PMA_MEMORY_PROFILE_FILE', str(profile_path))
     monkeypatch.setenv('PMA_MEMORY_PROFILE_SHA256', hashlib.sha256(encoded).hexdigest())
@@ -49,11 +54,13 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 pytest.fail('Worker did not become ready')
             start = await exchange('task_start', initial_user_content='Synthetic original task',
                                    trajectory_schema='public-task-trajectory-v1')
-            assert start['triggered']
+            assert start['triggered'] == (not pinned)
+            assert start.get('observation', {}) == options
             for i in range(1, 6):
                 delivery = await exchange('before_actor_call', actor_attempt=i)
-                assert (delivery['status'] == 'reminder') == (i in (1, 5))
-                if i in (1, 5):
+                expected = i == 5 or (i == 1 and not pinned)
+                assert (delivery['status'] == 'reminder') == expected
+                if expected:
                     assert delivery['reminder'].count('Synthetic public result remains available.') == 1
                     assert delivery['delivery'] == 'returned_not_confirmed_in_ga_request'
                 step = await exchange('actor_step', actor_attempt=i, step_status='normal',
@@ -81,15 +88,23 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     assert ready['manager_continuation_mode'] == 'receipt_only'
     cycle_path = next(private.rglob('memory_cycle.jsonl'))
     cycles = [json.loads(x) for x in cycle_path.read_text().splitlines()]
-    assert len(cycles) == 2
+    assert len(cycles) == wakes
+    payloads = [json.loads(line) for line in (cycle_path.parent/'memory_payload.jsonl').read_text().splitlines()]
+    assert {p['cycle_step'] for p in payloads} == ({4} if pinned else {1, 4})
+    assert all(('You manage its memory' in p['system']) == bool(options.get('independent_role'))
+               for p in payloads)
+    assert ('another agent' in payloads[0]['prompt']) == (options.get('start') == 'brief')
+    first_batch = next(p for p in payloads if p['cycle_step'] == 4)
+    assert 'Synthetic original task' in str(first_batch['message_history'][0])
+    assert ('Context shown to Task' in first_batch['prompt']) == bool(options.get('source_view'))
     assert all(c['outcome'] == 'wake_no_tool' for c in cycles)
     receipts = [b for line in next(private.rglob('memory_tool_results.jsonl')).read_text().splitlines()
                 for b in json.loads(line)['tool_results']]
     ops = [json.loads(b['content']) for b in receipts]
     expected = ['read', 'think', 'send_reminder'] + (['think', 'add'] if save else [])
-    assert [o['action'] for o in ops] == expected * 2
+    assert [o['action'] for o in ops] == expected * wakes
     assert all(o['success'] for o in ops)
     assert all(o['status'] == 'recorded' and o['delivered'] is False
                for o in ops if o['action'] == 'send_reminder')
     visible = json.loads((responses/'knowledge'/'memory.json').read_text())
-    assert len(visible['knowledge']) == (2 if save else 0)
+    assert len(visible['knowledge']) == (wakes if save else 0)

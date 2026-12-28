@@ -42,6 +42,20 @@ def read_context_temperature(profile: dict) -> int | float:
     return value
 
 
+def observation_settings(profile, candidate):
+    """Opt-in manager experiment. No options are forwarded to the provider."""
+    if not profile or 'observation' not in profile:
+        return {}
+    options = profile['observation']
+    if (candidate != READ_CONTEXT or not isinstance(options, dict)
+            or options.keys() - {'start', 'source_view', 'independent_role'}
+            or options.get('start', 'original') not in ('original', 'brief', 'pinned')
+            or any(type(options.get(k, False)) is not bool
+                   for k in ('source_view', 'independent_role'))):
+        raise ValueError('invalid observation settings for predictive read context')
+    return dict(options)
+
+
 def load_profile(raw: bytes, candidate: str) -> tuple[str, dict]:
     data = json.loads(raw)
     if not isinstance(data, dict):
@@ -55,6 +69,7 @@ def load_profile(raw: bytes, candidate: str) -> tuple[str, dict]:
         raise ValueError("bound PMA model profile is missing")
     if not profile.get("apibase") or not profile.get("apikey"):
         raise ValueError("PMA model profile lacks transport configuration")
+    observation_settings(profile, candidate)
     if candidate != READ_CONTEXT:
         expected = ("anthropic", "messages", "claude-opus-4-8", "adaptive")
         actual = tuple(profile.get(k) for k in

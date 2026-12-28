@@ -19,7 +19,7 @@ from harbor.llms.base import BaseLLM, LLMResponse
 from memory_agent.memory_enabled_agent import MemoryEnabledTerminus2
 
 from pma_model_profile import (CLAUDE_MODELS, OPENAI_MODELS, READ_CONTEXT,
-                               read_context_temperature, continuation_mode)
+                               read_context_temperature, continuation_mode, observation_settings)
 
 
 class DisabledActorLLM(BaseLLM):
@@ -83,11 +83,14 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             from manager_llm import ClaudeManagerLLM
             memory_llm = ClaudeManagerLLM(memory_profile, temperature=manager_temperature,
                 continuation_mode=manager_continuation, explicit_temperature=configurable_temperature)
+    observation = observation_settings(memory_profile, research_candidate)
     manager_options = {}
     if research_candidate == READ_CONTEXT:
         from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent
         manager_options['memory_agent_factory'] = partial(ReminderToolMemoryAgent,
-            think_buffer=True, receipt_only_continuation=manager_continuation == 'receipt_only')
+            think_buffer=True, receipt_only_continuation=manager_continuation == 'receipt_only',
+            brief=observation.get('start') == 'brief',
+            independent_role=observation.get('independent_role', False))
     actor = DisabledActorLLM()
     agent = MemoryEnabledTerminus2(
         logs_dir=logs_dir, model_name="disabled-actor-not-ga-task-model",
@@ -181,6 +184,7 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
             variant=research_candidate, llm=agent._memory_llm, memory=bank,
             keep_thinking=False, use_structured_tools=True)
         agent._research_candidate = research_candidate
+    agent._observation = observation
     agent._manager_continuation_mode = manager_continuation
     return agent
 
@@ -209,6 +213,8 @@ class PMAEpisode:
         if type(self.pma_batch_rounds) is not int or self.pma_batch_rounds < 1:
             raise ValueError("pma_batch_rounds must be a positive integer")
         self.public_trajectory_schema = None
+        self.observation = getattr(agent, '_observation', {})
+        self._notes_by_round = {}
         self._pending_public_rounds = []
         self._responses: dict[str, tuple[str, dict[str, Any]]] = {}
         self._lock = asyncio.Lock()
@@ -316,6 +322,8 @@ class PMAEpisode:
         self.public_trajectory_schema = event.get("trajectory_schema")
         if self.public_trajectory_schema not in (None, "public-task-trajectory-v1"):
             raise ValueError("unsupported public trajectory schema")
+        if self.observation.get('source_view') and not self.public_trajectory_schema:
+            raise ValueError('source_view needs the public trajectory protocol')
         raw = event.get("initial_user_content")
         text = stable_initial_text(raw)
         self.agent._memory_step_in_episode = 0
@@ -353,9 +361,14 @@ class PMAEpisode:
         self.agent._accumulate_step(step=1, observation=text)
         if getattr(self.agent, "_research_candidate", None) in {"pma_predictive_f838_v1", "pma_predictive_context_v1", "pma_predictive_read_context_v1"}:
             self.started = True
-            await self.agent._trigger_memory_agent(step_count=1)
-            return {"status": "started", "triggered": True,
-                    "trigger_reason": "task_start",
+            pinned = self.observation.get('start') == 'pinned'
+            if pinned:
+                self.agent._memory_agent.pin_assignment()
+            else:
+                await self.agent._trigger_memory_agent(step_count=1)
+            return {"status": "started", "triggered": not pinned,
+                    "trigger_reason": "assignment_pinned" if pinned else "task_start",
+                    **({"observation": self.observation} if self.observation else {}),
                     "initial_envelope_sha256": hashlib.sha256(
                         json.dumps(raw, ensure_ascii=False, sort_keys=True).encode()).hexdigest()}
         if getattr(self.agent, "_research_candidate", None) == "pma_gap_evidence_v1":
@@ -386,6 +399,8 @@ class PMAEpisode:
                 self.agent._pending_injection = None
                 candidate_agent.last_delivery_status = "invalid_reference_no_delivery"
         reminder = self.agent._get_memory_system_prompt()
+        if reminder and self.observation.get('source_view'):
+            self._notes_by_round[attempt] = reminder
         if self.task_knowledge_file is not None:
             self.task_knowledge_file.publish()
         return {"status": "reminder" if reminder else "silent", "reminder": reminder,
@@ -522,13 +537,17 @@ class PMAEpisode:
             if event.get("trajectory") is not None:
                 self.agent._public_active_batch = deepcopy(batch)
             if getattr(self.agent, "_research_candidate", None) == "pma_predictive_read_context_v1":
-                trajectory = "\n\n".join(self.agent._format_step_entry(entry)
-                    for entry in batch)
+                if self.observation.get('source_view'):
+                    from observer_view import render
+                    trajectory = render([e['public_trajectory'] for e in batch], self._notes_by_round)
+                else:
+                    trajectory = "\n\n".join(self.agent._format_step_entry(entry) for entry in batch)
                 self.agent._memory_agent.set_phase1_context(
                     task=self.agent._task_description, trajectory=trajectory)
             await self.agent._trigger_memory_agent(step_count=attempt)
             self.batch_steps = 0
             self._pending_public_rounds = []
+            self._notes_by_round.clear()
         self.last_completed_attempt = attempt
         return {"status": "observed", "triggered": triggered,
                 "trigger_reason": ("eight_new_steps" if triggered else "awaiting_eight_steps")

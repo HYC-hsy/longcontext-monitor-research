@@ -18,9 +18,9 @@ SOURCE = (Path(__file__).resolve().parents[1] /
 
 def audit_hook():
     tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
-    names = {"append_private_audit", "install_http_wire_audit"}
+    names = {"transport_exception_metadata", "append_private_audit", "install_http_wire_audit"}
     nodes = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in names]
-    assert len(nodes) == 2
+    assert {node.name for node in nodes} == names
     namespace = {"httpx": httpx, "json": json, "hashlib": hashlib,
                  "time": time, "os": os, "Path": Path,
                  "PMAAuditIntegrityError": RuntimeError}
@@ -112,5 +112,6 @@ def test_wire_audit_records_transport_error_without_swallowing_it(tmp_path):
     row = json.loads((tmp_path / "memory_http_wire.jsonl").read_text(encoding="utf-8"))
     assert row["call_sequence"] == 4
     assert row["transport_error_type"] == "ConnectError"
+    assert row["transport_failure_phase"] == "connect_or_proxy_unknown"
     assert row["temperature"] == 0.2
     assert "http_status" not in row

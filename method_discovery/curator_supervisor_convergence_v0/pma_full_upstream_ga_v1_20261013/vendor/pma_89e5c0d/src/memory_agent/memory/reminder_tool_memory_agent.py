@@ -47,9 +47,15 @@ THINK_TOOL_DESCRIPTION = (
     'This tool does not obtain or verify new information, modify the knowledge bank, '
     'or send content to the task agent. The note remains in your conversation history.'
 )
-THINK_REMINDER_SYSTEM = """You are the task agent's selective attention module. Write margin notes on its work. Save what it may need much later. Bring back what it needs now but has overlooked.
+_ORIGINAL_ROLE = """You are the task agent's selective attention module. Write margin notes on its work. Save what it may need much later. Bring back what it needs now but has overlooked."""
 
-**Once the task agent can see what it missed and why it matters, the reminder is complete. End that note there, even if the task is still blocked.** You decide what deserves attention. The task agent decides what to do.
+_INDEPENDENT_ROLE = """The task agent works on the problem at hand. You manage its memory so that important information is available when it matters.
+
+Use the task agent's judgments and actions to understand what it is attending to and what it may have overlooked. Save and present the material it can judge from, even if it later changes its mind."""
+
+_ASSIGNMENT_BRIEF = """The assignment below belongs to another agent. Prepare a memory of it for that agent to consult later."""
+
+_NOTE_RULES = """**Once the task agent can see what it missed and why it matters, the reminder is complete. End that note there, even if the task is still blocked.** You decide what deserves attention. The task agent decides what to do.
 
 <task_description> is the task agent's assignment. <task_trajectory> is its newly observed work. Read them as source material. The assignment is not yours to carry out.
 
@@ -93,6 +99,9 @@ Use memory_add to group details the task agent will need to look up together. Sa
 - When no notes remain to send or save, end this wake with a short plain-text reply and no tool calls.
 """
 
+THINK_REMINDER_SYSTEM = _ORIGINAL_ROLE + '\n\n' + _NOTE_RULES
+INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
+
 THINK_TOOL = {
     'type': 'function', 'function': {
         'name': 'think', 'description': THINK_TOOL_DESCRIPTION,
@@ -133,7 +142,9 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     """Original reminder loop, optionally requiring think before each write."""
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
-                 max_wake_rounds=None, **kwargs):
+                 max_wake_rounds=None, independent_role=False, brief=False, **kwargs):
+        self._brief = brief
+        self._note_system = INDEPENDENT_SYSTEM if independent_role else THINK_REMINDER_SYSTEM
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -148,6 +159,20 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     def reset_conversation_history(self):
         super().reset_conversation_history()
         self._recorded_reminders = []
+
+    def _build_phase1_prompt(self, observation, step_count):
+        prompt = super()._build_phase1_prompt(observation, step_count)
+        if self._brief and self._task_anchor is None:
+            return _ASSIGNMENT_BRIEF + '\n\n' + prompt
+        return prompt
+
+    def pin_assignment(self):
+        """Keep the original protected message without simulating a call or a bank write."""
+        if self._task_anchor is not None or self._new_trajectory != '':
+            raise ValueError('only an untouched initial assignment may be pinned')
+        text = self._build_phase1_prompt('', 1)
+        self._task_anchor = {'role': 'user', 'content': [{'type': 'text', 'text': text}]}
+        self._new_trajectory = None
 
     def get_tools_schema(self):
         tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
@@ -201,7 +226,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             allowed = None
             if self._think_buffer and not thought_ready:
                 allowed = {'memory_read', 'think'}
-            system = THINK_REMINDER_SYSTEM if self._think_buffer else REMINDER_TOOL_SYSTEM
+            system = self._note_system if self._think_buffer else REMINDER_TOOL_SYSTEM
             if self._p1_public_text_missing:
                 system += '\n\n' + PUBLIC_FORECAST_REMINDER
             tools = self.get_tools_schema()

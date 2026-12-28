@@ -289,6 +289,8 @@ def prepare(source: Path, task_profile: Path, pma_profile: Path,
             method.update(conditions={'B': 'GA_plus_predictive_PMA_read_context_v1'},
                           task_turns_max=None, agent_wall_seconds=None,
                           manager_continuation_mode=continuation_mode(pma_settings, candidate))
+            if pma_settings.get('observation'):
+                method['observation'] = pma_settings['observation']
         if candidate == 'pma_predictive_context_v1':
             method.update(conditions={'B': 'GA_plus_predictive_PMA_context_v1'},
                           task_turns_max=None, agent_wall_seconds=None)
