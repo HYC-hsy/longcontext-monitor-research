@@ -17,6 +17,9 @@ from worker_main import serve
 @pytest.mark.parametrize('save,options', [
     (False, {}), (True, {}), (True, {'start': 'brief'}),
     (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
+    (True, {'commission': 'full'}),
+    (True, {'work_view': True, 'commission': 'short'}),
+    (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
 ])
 def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save, options):
     pinned = options.get('start') == 'pinned'
@@ -97,6 +100,15 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     first_batch = next(p for p in payloads if p['cycle_step'] == 4)
     assert 'Synthetic original task' in str(first_batch['message_history'][0])
     assert ('Context shown to Task' in first_batch['prompt']) == bool(options.get('source_view'))
+    if options.get('work_view'):
+        assert first_batch['prompt'].count('Agent output\n  Synthetic result') == 4
+        assert 'Synthetic input' not in first_batch['prompt']
+    if options.get('commission'):
+        for p in payloads:
+            user_input = json.dumps([p['prompt'], p['message_history']])
+            assert user_input.count('## Your task as the information manager') == 1
+        assert '## 1. Recognize' not in payloads[0]['prompt']
+        assert ('## 1. Recognize' in first_batch['prompt']) == (options['commission'] == 'full')
     assert all(c['outcome'] == 'wake_no_tool' for c in cycles)
     receipts = [b for line in next(private.rglob('memory_tool_results.jsonl')).read_text().splitlines()
                 for b in json.loads(line)['tool_results']]

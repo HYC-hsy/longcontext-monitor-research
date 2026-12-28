@@ -18,7 +18,8 @@ from typing import Any
 from harbor.llms.base import BaseLLM, LLMResponse
 from memory_agent.memory_enabled_agent import MemoryEnabledTerminus2
 
-from pma_model_profile import (CLAUDE_MODELS, OPENAI_MODELS, READ_CONTEXT,
+from observer_view import projector
+from pma_model_profile import (CLAUDE_MODELS, OPENAI_MODELS, READ_CONTEXT, observer_kwargs,
                                read_context_temperature, continuation_mode, observation_settings)
 
 
@@ -89,8 +90,7 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
         from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent
         manager_options['memory_agent_factory'] = partial(ReminderToolMemoryAgent,
             think_buffer=True, receipt_only_continuation=manager_continuation == 'receipt_only',
-            brief=observation.get('start') == 'brief',
-            independent_role=observation.get('independent_role', False))
+            **observer_kwargs(observation))
     actor = DisabledActorLLM()
     agent = MemoryEnabledTerminus2(
         logs_dir=logs_dir, model_name="disabled-actor-not-ga-task-model",
@@ -214,6 +214,7 @@ class PMAEpisode:
             raise ValueError("pma_batch_rounds must be a positive integer")
         self.public_trajectory_schema = None
         self.observation = getattr(agent, '_observation', {})
+        self._project = projector(self.observation)
         self._notes_by_round = {}
         self._pending_public_rounds = []
         self._responses: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -322,8 +323,8 @@ class PMAEpisode:
         self.public_trajectory_schema = event.get("trajectory_schema")
         if self.public_trajectory_schema not in (None, "public-task-trajectory-v1"):
             raise ValueError("unsupported public trajectory schema")
-        if self.observation.get('source_view') and not self.public_trajectory_schema:
-            raise ValueError('source_view needs the public trajectory protocol')
+        if self._project and not self.public_trajectory_schema:
+            raise ValueError('observer views need the public trajectory protocol')
         raw = event.get("initial_user_content")
         text = stable_initial_text(raw)
         self.agent._memory_step_in_episode = 0
@@ -399,7 +400,7 @@ class PMAEpisode:
                 self.agent._pending_injection = None
                 candidate_agent.last_delivery_status = "invalid_reference_no_delivery"
         reminder = self.agent._get_memory_system_prompt()
-        if reminder and self.observation.get('source_view'):
+        if reminder and self._project:
             self._notes_by_round[attempt] = reminder
         if self.task_knowledge_file is not None:
             self.task_knowledge_file.publish()
@@ -537,9 +538,8 @@ class PMAEpisode:
             if event.get("trajectory") is not None:
                 self.agent._public_active_batch = deepcopy(batch)
             if getattr(self.agent, "_research_candidate", None) == "pma_predictive_read_context_v1":
-                if self.observation.get('source_view'):
-                    from observer_view import render
-                    trajectory = render([e['public_trajectory'] for e in batch], self._notes_by_round)
+                if self._project:
+                    trajectory = self._project([e['public_trajectory'] for e in batch], self._notes_by_round)
                 else:
                     trajectory = "\n\n".join(self.agent._format_step_entry(entry) for entry in batch)
                 self.agent._memory_agent.set_phase1_context(

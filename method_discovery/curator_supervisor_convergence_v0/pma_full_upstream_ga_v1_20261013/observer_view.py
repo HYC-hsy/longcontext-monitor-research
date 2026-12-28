@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
+from textwrap import indent
 
 
 _SOURCES = {
@@ -40,7 +41,8 @@ def _reference_result(block, results, turn):
         block['content'] = {'copy_of': f"R{turn} {original['tool_call_id']} output"}
 
 
-def _reference_arguments(payload):
+def _matched_calls(payload):
+    """Match what was requested with what GA selected, without modifying either."""
     originals = _unique((b for b in _blocks(payload) if b.get('type') == 'tool_use'), 'id')
     for call in _blocks(payload, 'selected_calls'):
         key = call.get('native_id')
@@ -57,13 +59,17 @@ def _reference_arguments(payload):
             continue
         if (raw in (json.dumps(args, ensure_ascii=False), json.dumps(args))
                 and json.dumps(args, sort_keys=True) == json.dumps(block['input'], sort_keys=True)):
-            call['arguments'] = {'copy_of': 'Task tool_use input with this native_id'}
+            yield call, block
+
+
+def _attached(text, note):
+    # The bridge appends exactly two newlines and the returned note. A literal
+    # <memory_context> inside Task text is not sufficient proof of provenance.
+    return bool(note) and isinstance(text, str) and text.endswith('\n\n' + note)
 
 
 def _mark_note(text, note):
-    # The bridge appends exactly two newlines and the returned note. A literal
-    # <memory_context> inside Task text is not sufficient proof of provenance.
-    if note and isinstance(text, str) and text.endswith('\n\n' + note):
+    if _attached(text, note):
         return {'context': text[:-len(note)-2], 'earlier_manager_note': note}
     return text
 
@@ -102,7 +108,8 @@ def render(rounds, notes):
             if kind == 'input':
                 _render_input(data, notes.get(turn), previous, prior_results, turn)
             elif kind == 'assistant':
-                _reference_arguments(data)
+                for call, _ in _matched_calls(data):
+                    call['arguments'] = {'copy_of': 'Task tool_use input with this native_id'}
             elif kind == 'tool_result':
                 # next_prompt is a framework field. The actual output stays intact.
                 prompt = data.get('next_prompt')
@@ -115,3 +122,105 @@ def render(rounds, notes):
                 'source': _SOURCES[kind], 'payload': data}, ensure_ascii=False, sort_keys=True))
         last_turn, previous, prior_results = turn, frame, results
     return '\n'.join(lines)
+
+
+_ATTACHED = "A previous reminder was attached to the task agent's input for the work below."
+
+
+def _section(label, value):
+    if not isinstance(value, str):
+        value = json.dumps(value, ensure_ascii=False)
+    return label + '\n' + indent(value, '  ', lambda _: True)
+
+
+def _public_actions(data):
+    """Keep GA's text-then-tools order. A different block layout needs the source view."""
+    content = data.get('content')
+    if isinstance(content, str):
+        content = [{'type': 'text', 'text': content}]
+    selected = data.get('selected_calls', [])
+    if not isinstance(content, list) or not isinstance(selected, list):
+        return None
+    pairs = list(_matched_calls(data))
+    if len(pairs) != len(selected):
+        return None
+    if [c.get('tool_call_id') for c, _ in pairs] != data.get('tool_call_ids', []):
+        return None
+    texts = [b for b in content if isinstance(b, dict) and b.get('type') == 'text']
+    if content != texts + [block for _, block in pairs]:
+        return None
+    if any(not isinstance(b.get('text'), str) for b in texts):
+        return None
+    if any(not isinstance(b.get('name'), str) for _, b in pairs):
+        return None
+    return ([_section('Agent output', b['text']) for b in texts],
+            {call['tool_call_id']: block for call, block in pairs})
+
+
+def _work_sections(events, note):
+    parts, calls = [], {}
+    for event in events:
+        kind, data = event['kind'], event['payload']
+        if kind == 'input':
+            content = data.get('content')
+            if isinstance(content, list) and content and isinstance(content[-1], dict):
+                content = content[-1].get('text')
+            if _attached(content, note):
+                parts.append(_ATTACHED)
+        elif kind == 'assistant':
+            output = _public_actions(data)
+            if output is None or calls:
+                return None
+            texts, calls = output
+            parts.extend(texts)
+        elif kind in ('tool_result', 'tool_status'):
+            action = calls.pop(data['tool_call_id'], None)
+            if not action or action['id'] != data.get('native_tool_call_id'):
+                return None
+            parts.append(_section('Action', action['name'] + '\n' + _fields(action['input'])))
+            if kind == 'tool_status':
+                parts.append(_section('Action status', _fields({
+                    k: v for k, v in data.items() if k not in ('tool_call_id', 'native_tool_call_id')})))
+            elif data.get('content') is None:
+                parts.append(_section('No result returned. Dispatcher message', data.get('next_prompt')))
+            else:
+                parts.append(_section('Observation', data['content']))
+        elif kind == 'round_status' and data.get('status') != 'normal':
+            parts.append(_section('Execution status', _fields(data)))
+        elif kind not in ('request_attempt', 'framework_input', 'round_status'):
+            return None  # e.g. unaccepted output must never be shown as accepted
+    return parts if not calls else None
+
+
+def _fields(values):
+    if not isinstance(values, dict) or not values:
+        return json.dumps(values, ensure_ascii=False)
+    lines = []
+    for key, value in values.items():
+        name = key if key.isidentifier() else json.dumps(key, ensure_ascii=False)
+        if isinstance(value, str) and '\n' in value:
+            lines.append(_section(name + ' =', value))
+        else:
+            lines.append(name + ' = ' + json.dumps(value, ensure_ascii=False))
+    return '\n'.join(lines)
+
+
+def render_work(rounds, notes):
+    """Adapt Sentry's render_trajectory to GA's multiple calls per step (vendor/sentry/LICENSE)."""
+    lines = []
+    for step in rounds:
+        events = step['events']
+        sections = _work_sections(events, notes.get(step['round']))
+        if not sections or sum(e['kind'] == 'input' for e in events) != 1:
+            # Preserve the full source view for ambiguous or unsupported records.
+            sections = [_section('Source record', render([step], notes))]
+        lines.append('\n\n'.join(sections))
+    return '\n\n---\n\n'.join(lines) or '(empty)'
+
+
+def projector(options):
+    if options.get('work_view'):
+        return render_work
+    if options.get('source_view'):
+        return render
+    return None

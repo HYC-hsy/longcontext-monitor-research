@@ -55,7 +55,7 @@ Use the task agent's judgments and actions to understand what it is attending to
 
 _ASSIGNMENT_BRIEF = """The assignment below belongs to another agent. Prepare a memory of it for that agent to consult later."""
 
-_NOTE_RULES = """**Once the task agent can see what it missed and why it matters, the reminder is complete. End that note there, even if the task is still blocked.** You decide what deserves attention. The task agent decides what to do.
+_NOTE_BOUNDARY = """**Once the task agent can see what it missed and why it matters, the reminder is complete. End that note there, even if the task is still blocked.** You decide what deserves attention. The task agent decides what to do.
 
 <task_description> is the task agent's assignment. <task_trajectory> is its newly observed work. Read them as source material. The assignment is not yours to carry out.
 
@@ -63,9 +63,9 @@ _NOTE_RULES = """**Once the task agent can see what it missed and why it matters
 
 Choose which details to put together. The only thing you may add is the connection the records establish. State a clear conflict directly. If a key fact is missing, say exactly what remains unknown. Keep your own diagnoses, solutions and verdicts out of both reminders and memory.
 
-Give exact answers when the record has them. Distinguish what someone claimed from what was actually checked. Your own notes, reminders, and earlier summaries are not independent evidence.
+Give exact answers when the record has them. Distinguish what someone claimed from what was actually checked. Your own notes, reminders, and earlier summaries are not independent evidence."""
 
-## 1. Recognize a disconnect between earlier and later steps
+_RECALL_STEP = """## 1. Recognize a disconnect between earlier and later steps
 
 Use memory_read with bank_id "knowledge" to review the whole bank. If you have only the assignment, go straight to step 2.
 
@@ -73,17 +73,17 @@ Look back over the newly observed work. What earlier information matters to a st
 
 When the work calls for earlier information and the task agent overlooks it, there is a disconnect. An unfinished step alone is not a disconnect.
 
-Use send_reminder only when revisiting the disconnect would still help. Put the overlooked detail beside the relevant part of the work. If a conclusion depends on an assumption, show how far the evidence supports it. If no reminder is needed, do not call send_reminder.
+Use send_reminder only when revisiting the disconnect would still help. Put the overlooked detail beside the relevant part of the work. If a conclusion depends on an assumption, show how far the evidence supports it. If no reminder is needed, do not call send_reminder."""
 
-## 2. Predict and save
+_SAVE_STEP = """## 2. Predict and save
 
 Imagine the task has progressed another eight turns. The knowledge bank is the task agent's only way to revisit the original task and the newly observed work.
 
 You must predict which details it will need to continue or reassess its work, even if it may not think to ask for them. Without this detail, what might it have to rediscover or guess?
 
-Use memory_add to group details the task agent will need to look up together. Save them while they are available, with the distinctions and conditions needed to use them even if today's explanation changes.
+Use memory_add to group details the task agent will need to look up together. Save them while they are available, with the distinctions and conditions needed to use them even if today's explanation changes."""
 
-## Where a note ends
+_NOTE_EXAMPLE_AND_TOOLS = """## Where a note ends
 
 **Earlier memory**
 > Catalog, painting 17. Acquired in 1998. Creation date left blank.
@@ -99,8 +99,27 @@ Use memory_add to group details the task agent will need to look up together. Sa
 - When no notes remain to send or save, end this wake with a short plain-text reply and no tool calls.
 """
 
+_NOTE_RULES = '\n\n'.join((_NOTE_BOUNDARY, _RECALL_STEP, _SAVE_STEP, _NOTE_EXAMPLE_AND_TOOLS))
 THINK_REMINDER_SYSTEM = _ORIGINAL_ROLE + '\n\n' + _NOTE_RULES
 INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
+
+
+def wake_commission(mode, first):
+    """Reuse the actual system steps. Never put the example or tool policy in the material."""
+    if mode == 'none':
+        return ''
+    if mode == 'short':
+        body = ('The task agent will carry out this assignment. Predict which details it may '
+                'need to revisit eight turns from now and save them.' if first else
+                'Read the knowledge bank. Has the task agent overlooked any earlier information '
+                'that matters to this work? If a reminder would still help, put that information '
+                'beside the relevant part of the work.\n\nThen predict which details the task '
+                'agent may need to revisit eight turns from now and save them.')
+    elif mode == 'full':
+        body = _SAVE_STEP if first else _RECALL_STEP + '\n\n' + _SAVE_STEP
+    else:
+        raise ValueError('unknown wake commission')
+    return '\n\n## Your task as the information manager\n\n' + body
 
 THINK_TOOL = {
     'type': 'function', 'function': {
@@ -142,8 +161,11 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     """Original reminder loop, optionally requiring think before each write."""
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
-                 max_wake_rounds=None, independent_role=False, brief=False, **kwargs):
+                 max_wake_rounds=None, independent_role=False, brief=False,
+                 work_view=False, commission='none', **kwargs):
         self._brief = brief
+        self._work_view = work_view
+        self._commission = commission
         self._note_system = INDEPENDENT_SYSTEM if independent_role else THINK_REMINDER_SYSTEM
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
@@ -162,6 +184,9 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def _build_phase1_prompt(self, observation, step_count):
         prompt = super()._build_phase1_prompt(observation, step_count)
+        if self._work_view:
+            label = "assignment" if self._task_anchor is None else "recent work"
+            prompt = "## Task agent's " + label + '\n\n' + prompt
         if self._brief and self._task_anchor is None:
             return _ASSIGNMENT_BRIEF + '\n\n' + prompt
         return prompt
@@ -171,8 +196,20 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         if self._task_anchor is not None or self._new_trajectory != '':
             raise ValueError('only an untouched initial assignment may be pinned')
         text = self._build_phase1_prompt('', 1)
-        self._task_anchor = {'role': 'user', 'content': [{'type': 'text', 'text': text}]}
+        self._task_anchor = self._material_message(text)
         self._new_trajectory = None
+
+    @staticmethod
+    def _material_message(text):
+        return {'role': 'user', 'content': [{'type': 'text', 'text': text}]}
+
+    def _retain_material(self, first, material):
+        """Expire this wake's commission without changing archived requests."""
+        if first and self._task_anchor is not None:
+            self._task_anchor = self._material_message(material)
+        elif not first and self._active_phase1:
+            self._active_phase1[0] = self._material_message(material)
+        self._phase1_history = self._p1_messages()
 
     def get_tools_schema(self):
         tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
@@ -200,8 +237,12 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         self._unified_rounds = []
         self._phase1_operations = []
         self._recorded_reminders = []
+        tail = ''
         try:
-            prompt = self._build_phase1_prompt(observation, step_count)
+            first = self._task_anchor is None
+            material = self._build_phase1_prompt(observation, step_count)
+            tail = wake_commission(self._commission, first)
+            prompt = material + tail
             response = await self._call_llm_phase1(prompt)
             return UnifiedMemoryAgentResult(
                 operations=list(self._phase1_operations),
@@ -212,6 +253,9 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 loop_rounds=copy.deepcopy(self._unified_rounds), termination='wake_no_tool')
         except Exception as exc:
             raise PMAPhaseError('unified', exc) from exc
+        finally:
+            if tail:
+                self._retain_material(first, material)
 
     async def _call_llm_phase1(self, user_prompt):
         prior = self._p1_prior(user_prompt, new_wake=True)

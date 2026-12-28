@@ -48,12 +48,22 @@ def observation_settings(profile, candidate):
         return {}
     options = profile['observation']
     if (candidate != READ_CONTEXT or not isinstance(options, dict)
-            or options.keys() - {'start', 'source_view', 'independent_role'}
+            or options.keys() - {'start', 'source_view', 'independent_role', 'work_view', 'commission'}
             or options.get('start', 'original') not in ('original', 'brief', 'pinned')
+            or options.get('commission', 'none') not in ('none', 'short', 'full')
+            or (options.get('source_view') and options.get('work_view'))
             or any(type(options.get(k, False)) is not bool
-                   for k in ('source_view', 'independent_role'))):
+                   for k in ('source_view', 'work_view', 'independent_role'))):
         raise ValueError('invalid observation settings for predictive read context')
     return dict(options)
+
+
+def observer_kwargs(options):
+    """Share the manager's presentation options between live and isolated wakes."""
+    return dict(brief=options.get('start') == 'brief',
+                independent_role=options.get('independent_role', False),
+                work_view=options.get('work_view', False),
+                commission=options.get('commission', 'none'))
 
 
 def load_profile(raw: bytes, candidate: str) -> tuple[str, dict]:

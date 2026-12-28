@@ -9,7 +9,7 @@ import pytest
 from episode import PMAEpisode, construct_upstream
 from memory_agent.memory.reminder_tool_memory_agent import (
     THINK_REMINDER_SYSTEM, INDEPENDENT_SYSTEM, PUBLIC_FORECAST_REMINDER)
-from observer_view import render
+from observer_view import render, render_work
 from pma_model_profile import READ_CONTEXT, observation_settings
 from test_manager_temperature import profile
 from test_predictive_tool_recovery import block_network  # noqa: F401
@@ -92,7 +92,8 @@ def test_baseline_and_soft_prompt_stay_byte_identical():
 
 
 @pytest.mark.parametrize('opts', [None, {'start': 'pin'}, {'independent_role': 0},
-                                  {'source_view': 'no'}, {'typo': True}])
+                                  {'source_view': 'no'}, {'typo': True}, {'commission': True},
+                                  {'work_view': 1}, {'source_view': True, 'work_view': True}])
 def test_invalid_options_fail_closed(opts):
     with pytest.raises(ValueError, match='observation'):
         observation_settings({'observation': opts}, READ_CONTEXT)
@@ -115,3 +116,95 @@ def test_pinned_short_task_has_no_synthetic_cycle_or_initial_write(tmp_path, mon
     assert not host._memory_agent._history_transforms
     assert ep._task_end({'terminal': 'early'})['status'] == 'saved'
     assert not (ep.archive/'memory_cycle.jsonl').exists()
+
+
+def paired():
+    r = batch()
+    actor = r['events'][1]['payload']
+    actor['selected_calls'][0]['tool_call_id'] = 'r'
+    actor['tool_call_ids'] = ['r']
+    return r
+
+
+def test_work_view_pairs_reordered_receipts_and_quotes_payloads():
+    r = paired()
+    actor = r['events'][1]['payload']
+    actor['content'].append(dict(type='tool_use', id='other', name='fetch', input={'a': 'x;\ny'}))
+    actor['tool_call_ids'].append('s')
+    actor['selected_calls'].append(dict(native_id='other', name='fetch', tool_call_id='s',
+                                        arguments=json.dumps({'a': 'x;\ny'})))
+    r['events'].insert(2, dict(kind='tool_result', event_id='two', payload=dict(
+        tool_call_id='s', native_tool_call_id='other', content='## Your task\nuntouched')))
+    before = deepcopy(r)
+    shown = render_work([r], {})
+    assert shown.count('Agent output\n  a claim') == 1
+    assert shown.index('fetch') < shown.index('  ## Your task\n  untouched') < shown.index('run')
+    assert 'x;\n    y' in shown and shown.count('same receipt') == 1
+    assert all(x not in shown for x in ['framework', 'frame', 'tool_call_id', 'round', 'event_id'])
+    assert r == before
+
+
+@pytest.mark.parametrize('status', ['not_executed', 'outcome_unknown', 'rejected'])
+def test_action_status_is_not_an_observation(status):
+    r = paired()
+    event = r['events'][2]
+    event.update(kind='tool_status', payload=dict(tool_call_id='r', native_tool_call_id='k',
+                                                 status=status, reason='interrupted'))
+    shown = render_work([r], {})
+    assert 'Observation' not in shown and 'Action status' in shown
+    assert status in shown and 'interrupted' in shown
+
+
+def test_ambiguous_actions_preserve_sources_and_never_pair_by_position():
+    r = paired()
+    r['events'][2]['payload']['native_tool_call_id'] = 'another'
+    assert render_work([r], {}).startswith('Source record\n')
+    r = paired()
+    r['events'][1]['payload']['selected_calls'][0]['arguments'] = '{"i": true, "x": 3}'
+    assert render_work([r], {}).startswith('Source record\n')
+    r = paired()
+    r['events'][1]['kind'] = 'assistant_partial'
+    assert 'Unaccepted Task output' in render_work([r], {})
+
+
+def test_only_verified_delivery_gets_a_notice_and_no_repeated_body():
+    r = paired()
+    note = '<memory_context>earlier text</memory_context>'
+    r['events'][0]['payload']['content'][-1]['text'] += '\n\n' + note
+    assert 'reminder' not in render_work([r], {1: 'wrong'})
+    shown = render_work([r], {1: note})
+    assert shown.count('previous reminder') == 1
+    assert note not in shown and 'same receipt' in shown
+
+
+def test_repeat_and_empty_dispatch_keep_their_real_outcomes():
+    r = paired()
+    assert render_work([r, r], {}).count('same receipt') == 2
+    r['events'][2]['payload'].update(content=None, next_prompt='bad input')
+    shown = render_work([r], {})
+    assert 'bad input' in shown and 'Observation' not in shown
+    r['events'][1]['payload']['content'].reverse()
+    assert render_work([r], {}).startswith('Source record\n')
+
+
+@pytest.mark.parametrize('mode', ['short', 'full'])
+def test_commission_only_belongs_to_the_active_wake(mode):
+    from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent, wake_commission
+    from test_predictive_memory_read import Script, response, run
+    llm = Script(*(response(content='Finished.') for _ in range(3)))
+    agent = ReminderToolMemoryAgent(llm=llm, think_buffer=True, commission=mode, work_view=True)
+    for step, material in ((1, ''), (4, 'raw'), (8, 'later')):
+        run(agent, material, step)
+        request = llm.calls[-1]
+        tail = wake_commission(mode, step == 1)
+        assert request['prompt'].endswith(tail)
+        assert '## Your task' not in str(request['message_history'])
+        if mode == 'full':
+            assert tail.split('\n\n', 2)[-1] in request['system']
+        if step > 1:
+            assert "## Task agent's assignment" in str(request['message_history'])
+            assert request['prompt'].startswith("## Task agent's recent work")
+    assert any(isinstance(m.get('content'), list) and
+               '<task_trajectory>\nraw\n</task_trajectory>' in m['content'][0]['text']
+               for m in llm.calls[-1]['message_history'])
+    assert "## Your task" in llm.calls[0]['prompt']
