@@ -10,10 +10,34 @@ import unittest
 
 from .evaluation_cache import _archive_index
 from .prepared_dependency_cache import (verify_bundle, restore,
-                                        verify_script_declarations, offline_effective_script)
+                                        verify_script_declarations, offline_effective_script,
+                                        _relocated_uv_files, _preflight_script)
 
 
 class PreparedDependencyCacheTests(unittest.TestCase):
+    def test_isolated_cache_leaves_task_links_outside_destination_preflight(self):
+        cache = '/tmp/ga-verifier-uv-' + 'a' * 32 + '/cache'
+        old = 'root/.cache/uv'
+        interpreter = '/root/.local/share/uv/python/bin/python3.13'
+        files = {old: {'type': 'directory'},
+                 old + '/wheel': {'type': 'symlink', 'target': '/' + old + '/archive'},
+                 old + '/python': {'type': 'symlink', 'target': interpreter},
+                 old + '/relative': {'type': 'symlink', 'target': 'archive'},
+                 'root/.local/bin/uvx': {'type': 'file'}}
+        projected = _relocated_uv_files(files, cache)
+        self.assertEqual(projected[cache[1:] + '/wheel']['target'], cache + '/archive')
+        self.assertEqual(projected[cache[1:] + '/relative']['target'], 'archive')
+        self.assertEqual(projected[cache[1:] + '/python']['target'], interpreter)
+        script = _preflight_script(projected)
+        self.assertNotIn(old.encode(), script)
+        self.assertIn(b'unsafe file: root/.local/bin/uvx', script)
+        body = b'#!/bin/bash\nuvx pytest --ctrf /logs/verifier/ctrf.json tests\n'
+        effective = offline_effective_script(body, 'apt_curl_uvx', verifier_uv_cache=cache)
+        self.assertIn(('export UV_CACHE_DIR=' + cache + '\n').encode(), effective)
+        self.assertTrue(effective.endswith(body.split(b'\n', 1)[1]))
+        with self.assertRaises(ValueError):
+            offline_effective_script(body, 'apt_curl_uvx', verifier_uv_cache='/tmp/../root')
+
     def test_prepared_evaluator_stays_offline_without_changing_test_suffix(self):
         original = (b'#!/bin/bash\nsource $HOME/.local/bin/env\n'
                     b'uvx -p 3.13 pytest --ctrf /logs/verifier/ctrf.json tests\n')
