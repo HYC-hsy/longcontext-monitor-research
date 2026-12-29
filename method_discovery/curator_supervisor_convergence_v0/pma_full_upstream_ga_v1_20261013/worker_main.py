@@ -401,6 +401,7 @@ async def serve(args: argparse.Namespace) -> None:
             expected = json.loads(os.environ.get('PMA_EXPECTED_WORKER_ENVIRONMENT', 'null'))
             require_same_environment(expected, worker_environment)
     agent = construct_upstream(private / "upstream_agent",
+                               response_dir=responses,
                                memory_api_base=os.environ.get("PMA_MEMORY_API_BASE"),
                                memory_api_key=os.environ.get("PMA_MEMORY_API_KEY"),
                                memory_profile=profile,
@@ -435,9 +436,7 @@ async def serve(args: argparse.Namespace) -> None:
                 reminder = saved = {'content': 'Synthetic public result remains available.'}
                 if agent._observation.get('select_material') and needs_output:
                     n = next(i for i, line in enumerate(agent._task_description.splitlines(), 1) if line.strip())
-                    refs = [{'source_handle': 'task', 'start_line': n, 'end_line': n}]
-                    reminder = {'focus': 'What does the assignment say?', 'selections': refs}
-                    saved = {'title': 'Assignment', 'selections': refs}
+                    reminder = saved = {'content': '{{file:task:%d:%d}}' % (n, n)}
                 if not any(op.action == 'send_reminder' and op.success for op in manager._phase1_operations):
                     return LLMResponse(content='The synthetic result is relevant.', tool_calls=[SimpleNamespace(
                         id=f'offline-remind-{read_context_fake_calls}', function=SimpleNamespace(
@@ -531,7 +530,7 @@ async def serve(args: argparse.Namespace) -> None:
     if worker_environment is not None:
         (episode.archive / 'worker_environment.json').write_text(
             json.dumps(worker_environment, indent=2, sort_keys=True) + '\n', encoding='utf-8')
-    if args.research_candidate == 'pma_predictive_read_context_v1':
+    if args.research_candidate == 'pma_predictive_read_context_v1' and not agent._observation.get('select_material'):
         from task_knowledge_file import TaskKnowledgeFile
         episode.task_knowledge_file = TaskKnowledgeFile(
             agent._memory, responses, run_id=args.run_id, task_id=args.task_id)

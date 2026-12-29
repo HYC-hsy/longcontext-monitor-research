@@ -8,9 +8,10 @@ import sys
 import pytest
 
 from memory_agent.memory.universal_memory import UniversalMemory
-from task_knowledge_file import TaskKnowledgeFile, KnowledgePublicationError, TASK_MEMORY_PATH
+from task_knowledge_file import MarkdownBank, TaskKnowledgeFile, KnowledgePublicationError, TASK_MEMORY_PATH
 from test_remind_first_loop import read, add, done
 from test_reminder_tool_loop import remind as decision
+from test_think_buffer import think
 from test_predictive_tool_recovery import block_network  # noqa: F401
 
 
@@ -23,6 +24,38 @@ def create(tmp_path, run='run', task='task'):
 
 def content(file):
     return json.loads(file.path.read_text(encoding='utf-8'))
+
+
+def test_document_is_live_and_json_is_only_an_archive(tmp_path):
+    root = tmp_path / 'responses'
+    bank = MarkdownBank(root)
+    assert bank.path == root / 'knowledge' / 'knowledge.md'
+    assert bank.read() == ''
+    with pytest.raises(KnowledgePublicationError):
+        MarkdownBank(root)
+    first = '### task\n> 条件\r\n>   例外'
+    second = '### result\n> 17\n> {{file:literal:1:1}}'
+    ids = [bank.save_knowledge(first), bank.save_knowledge(second)]
+    assert bank.path.read_bytes() == (first + '\n\n' + second + '\n\n').encode()
+    assert list(bank.path.parent.iterdir()) == [bank.path]
+    archive = tmp_path / 'private' / 'memory.json'
+    bank.save_to_file(archive)
+    restored = UniversalMemory.load_from_file(archive)
+    assert [e.content for e in restored.knowledge] == [first, second]
+    assert [e.id for e in restored.knowledge] == ids
+    assert bank.path.read_bytes() == archive.with_name('knowledge.md').read_bytes()
+
+
+def test_failed_document_write_keeps_the_previous_snapshot(tmp_path, monkeypatch):
+    bank = MarkdownBank(tmp_path)
+    bank.save_knowledge('old')
+    def fail(*args):
+        raise OSError('synthetic')
+    monkeypatch.setattr('task_knowledge_file.os.replace', fail)
+    with pytest.raises(KnowledgePublicationError):
+        bank.save_knowledge('new')
+    assert bank.read() == 'old\n\n' and len(bank) == 1
+    assert not list(bank.path.parent.glob('.memory-*'))
 
 
 def test_empty_then_incremental_exact_order_and_idempotence(tmp_path):
@@ -38,7 +71,8 @@ def test_empty_then_incremental_exact_order_and_idempotence(tmp_path):
     assert len(content(file)['knowledge']) == 4  # Intentional repeated model writes stay unchanged.
     assert not list(file.path.parent.glob('.memory-*'))
     assert file.path.stat().st_mode & 0o444 == 0o444
-    assert file.path.parent.stat().st_mode & 0o111 == 0o111
+    if sys.platform != 'win32':
+        assert file.path.parent.stat().st_mode & 0o111 == 0o111
 
 
 def test_isolation_and_only_knowledge_exposed(tmp_path):
@@ -106,12 +140,12 @@ def test_existing_mount_maps_file_and_separate_process_can_read(tmp_path):
     bank.save_knowledge('原文')
     mounts = {'/run/pma-bridge/responses': file.path.parent.parent}
     mapped = mounts['/run/pma-bridge/responses'] / Path(TASK_MEMORY_PATH).relative_to('/run/pma-bridge/responses')
-    output = subprocess.check_output([sys.executable, '-c',
+    output = subprocess.check_output([sys.executable, '-X', 'utf8', '-c',
         'import json,sys; print(json.load(open(sys.argv[1],encoding="utf-8"))["knowledge"][0]["content"])',
-        str(mapped)], text=True)
+        str(mapped)], encoding='utf-8')
     assert output.strip() == '原文'
     stage = Path(__file__).resolve().parents[1] / 'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013'
-    source = (stage / 'offline_launcher.py').read_text()
+    source = (stage / 'offline_launcher.py').read_text(encoding='utf-8')
     assert '"target": "/run/pma-bridge/responses", "read_only": True' in source
 
 
@@ -124,7 +158,8 @@ def test_actual_episode_saves_before_delivery_and_preserves_frozen_reminder(tmp_
     file = TaskKnowledgeFile(host._memory, directory, run_id='r', task_id='t')
     episode.task_knowledge_file = file
     snapshots = []
-    replies = iter([read(), decision('Original reminder.\n```python\nx=1\n```'), add('newly saved'), done()])
+    replies = iter([read(), think(), decision('Original reminder.\n```python\nx=1\n```'),
+                    think(ident='save'), add('newly saved'), done()])
     async def call(**kwargs):
         snapshots.append((host._pending_injection, content(file)))
         return next(replies)
@@ -139,8 +174,8 @@ def test_actual_episode_saves_before_delivery_and_preserves_frozen_reminder(tmp_
         return result
     result = asyncio.run(execute())
     assert all(pending is None for pending, _ in snapshots)
-    assert snapshots[2][1]['knowledge'] == []  # Before add execution.
-    assert snapshots[3][1]['knowledge'][0]['content'] == 'newly saved'
+    assert snapshots[-2][1]['knowledge'] == []  # Before add execution.
+    assert snapshots[-1][1]['knowledge'][0]['content'] == 'newly saved'
     assert len(content(file)['knowledge']) == 1
     assert result['reminder'] == (
         '<memory_context>\n'
@@ -160,14 +195,6 @@ def test_actual_episode_saves_before_delivery_and_preserves_frozen_reminder(tmp_
     assert (episode.archive / 'task_visible_memory.json').read_bytes() == file.path.read_bytes()
 
 
-def test_worker_installs_projection_only_for_current_candidate_before_ready():
-    stage = Path(__file__).resolve().parents[1] / 'method_discovery/curator_supervisor_convergence_v0/pma_full_upstream_ga_v1_20261013'
-    source = (stage / 'worker_main.py').read_text()
-    start = source.index("    if args.research_candidate == 'pma_predictive_read_context_v1':\n        from task_knowledge_file")
-    assert start < source.index('    install_transport_audit(agent, episode.archive)')
-    assert start < source.index('(private / "worker_ready.json")')
-
-
 def test_publication_failure_returns_error_receipt_and_finalizes_host_bank(tmp_path, monkeypatch):
     from episode import PMAEpisode, construct_upstream
     from event_spool import EventDispatcher
@@ -178,7 +205,8 @@ def test_publication_failure_returns_error_receipt_and_finalizes_host_bank(tmp_p
     requests.mkdir(parents=True); responses.mkdir()
     file = TaskKnowledgeFile(host._memory, responses, run_id='r', task_id='t')
     episode.task_knowledge_file = file
-    replies = iter([read(), decision('Not delivered.'), add('host-only-on-failure'), done()])
+    replies = iter([read(), think(), decision('Not delivered.'), think(ident='save'),
+                    add('host-only-on-failure'), done()])
     async def call(**kwargs): return next(replies)
     host._memory_llm.call = call
     request = {'schema':'pma-ga-events-v1','run_id':'r','task_id':'t','event_id':'start',
@@ -201,6 +229,7 @@ def test_publication_failure_returns_error_receipt_and_finalizes_host_bank(tmp_p
     assert json.loads((episode.archive/'task_visible_memory.json').read_text())['knowledge'] == []
 
 
+@pytest.mark.skipif(sys.platform == 'win32', reason='POSIX mode bits')
 def test_private_host_umask_does_not_block_task_reader(tmp_path):
     import os
     previous = os.umask(0o077)

@@ -43,7 +43,10 @@ def test_public_archive_keeps_request_checks_and_usage_but_not_private_fields(tm
         path = run/name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text('')
-    project_slot(slot, target, [])
+    document = run/'host_private/archive/knowledge.md'
+    document.write_text('### Manager note\n> private-token', encoding='utf-8')
+    project_slot(slot, target, ['private-token'])
+    assert 'private-token' not in (target/'task_visible_document_public.json').read_text(encoding='utf-8')
     shown = json.loads((target/'pma_responses_public.json').read_text())[0]
     assert shown['usage'] == metadata['usage']
     assert shown['usage_source'] == 'harbor_usage' and shown['billed_cost_usd'] is None

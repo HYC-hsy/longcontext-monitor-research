@@ -14,12 +14,12 @@ from worker_main import install_http_wire_audit, install_transport_audit, PMAAud
 
 
 @pytest.mark.parametrize('model,select', [('claude-opus-4-8', False), ('claude-opus-5-5', False),
-                                          ('claude-opus-5-5', True)])
+                                          *(('claude-opus-5-5', mode) for mode in ('quotes', 'mixed', 'brief'))])
 def test_actual_sdk_keeps_native_parameters_on_initial_and_receipt_requests(tmp_path, monkeypatch, model, select):
     manager_profile = profile(temperature=1)
     manager_profile['model'] = model
     if select:
-        manager_profile['observation'] = {'source_view': True, 'select_material': True}
+        manager_profile['observation'] = {'source_view': True, 'select_material': select}
     host = construct_upstream(tmp_path/'agent', research_candidate=READ_CONTEXT,
                               memory_profile=manager_profile)
     audit = tmp_path/'audit'
@@ -65,6 +65,10 @@ def test_actual_sdk_keeps_native_parameters_on_initial_and_receipt_requests(tmp_
         assert body['temperature'] == 1 and body['max_tokens'] == 8192
         assert 'reasoning_effort' not in body and 'extra_body' not in body
         assert 'tool_choice' not in body
+        if select:
+            sent_tools = {tool['name']: tool['input_schema'] for tool in body['tools']}
+            for name in ('memory_add', 'send_reminder'):
+                assert list(sent_tools[name]['properties']) == sent_tools[name]['required'] == ['content']
     assert sent[-1]['messages'][-1]['content'][-1]['tool_use_id'] == 'read-1'
     rows = [json.loads(line) for line in (audit/'memory_http_wire.jsonl').read_text().splitlines()]
     assert len(rows) == 2

@@ -11,6 +11,11 @@ import math
 
 
 READ_CONTEXT = "pma_predictive_read_context_v1"
+MATERIAL_LIMITS = {
+    'quotes': {'memory_add': 0, 'send_reminder': 0},
+    'mixed': {'memory_add': None, 'send_reminder': None},
+    'brief': {'memory_add': 0, 'send_reminder': 32},
+}
 CLAUDE_MODELS = {"claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-fable-5"}
 OPENAI_MODELS = {"gpt-6.1-sol", "gpt-6-sol", "gpt-6-astra"}
 
@@ -53,10 +58,13 @@ def observation_settings(profile, candidate):
             or options.get('start', 'original') not in ('original', 'brief', 'pinned')
             or options.get('commission', 'none') not in ('none', 'short', 'full')
             or (options.get('source_view') and options.get('work_view'))
-            or (options.get('select_material') and not options.get('source_view'))
             or any(type(options.get(k, False)) is not bool
-                   for k in ('source_view', 'work_view', 'independent_role', 'select_material'))):
+                   for k in ('source_view', 'work_view', 'independent_role'))):
         raise ValueError('invalid observation settings for predictive read context')
+    mode = options.get('select_material', False)
+    if mode is not False and (not isinstance(mode, str) or mode not in MATERIAL_LIMITS
+                              or not options.get('source_view')):
+        raise ValueError('observation.select_material requires source_view and quotes, mixed or brief')
     return dict(options)
 
 

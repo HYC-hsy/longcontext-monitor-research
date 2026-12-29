@@ -394,6 +394,10 @@ def project_slot(directory: Path, target: Path, secrets: list[str]) -> dict:
             visible_bank = json.loads(visible_bank_path.read_text(encoding='utf-8'))
             emit(visible_bank_path, 'task_visible_memory_public.json',
                  projector.json_value(visible_bank, 'task_visible_memory'))
+        document = base / 'knowledge.md'
+        if document.is_file():
+            emit(document, 'task_visible_document_public.json',
+                 {'content': projector.text(document.read_bytes().decode('utf-8'), 'knowledge.md')})
 
     native = status.get('native_result') or {}
     reports_file = run_root / 'archive/native_reports_checked.json'
@@ -491,6 +495,8 @@ def archive(root: Path, target: Path, secrets: list[str], run_commit: str) -> di
         if not path.is_file():
             continue
         relative = path.relative_to(root).as_posix()
+        if relative.endswith('/host_private/archive/knowledge.md'):
+            continue
         if path.name in {'research_events.jsonl', 'memory_payload.jsonl',
                          'memory_transport.jsonl', 'memory_retry_attempts.jsonl', 'trajectory_memory.json',
                          'memory_response.jsonl', 'memory_tool_results.jsonl', 'memory_cycle.jsonl',

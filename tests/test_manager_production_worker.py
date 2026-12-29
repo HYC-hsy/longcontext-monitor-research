@@ -17,13 +17,15 @@ from worker_main import serve
 @pytest.mark.parametrize('save,options', [
     (False, {}), (True, {}), (True, {'start': 'brief'}),
     (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
-    (True, {'source_view': True, 'independent_role': True, 'select_material': True}),
+    *((True, {'source_view': True, 'independent_role': True, 'select_material': mode})
+      for mode in ('quotes', 'mixed', 'brief')),
     (True, {'commission': 'full'}),
     (True, {'work_view': True, 'commission': 'short'}),
     (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
 ])
 def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save, options):
     pinned = options.get('start') == 'pinned'
+    document = options.get('select_material')
     wakes = 1 if pinned else 2
     requests, responses = tmp_path / 'spool' / 'requests', tmp_path / 'spool' / 'responses'
     requests.mkdir(parents=True)
@@ -56,6 +58,8 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 await asyncio.sleep(.01)
             else:
                 pytest.fail('Worker did not become ready')
+            expected_file = 'knowledge.md' if document else 'memory.json'
+            assert [p.name for p in (responses/'knowledge').iterdir()] == [expected_file]
             start = await exchange('task_start', initial_user_content='Synthetic original task',
                                    trajectory_schema='public-task-trajectory-v1')
             assert start['triggered'] == (not pinned)
@@ -65,8 +69,8 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 expected = i == 5 or (i == 1 and not pinned)
                 assert (delivery['status'] == 'reminder') == expected
                 if expected:
-                    body = ('[task Original assignment, lines 1-1]\nSynthetic original task'
-                            if options.get('select_material') else 'Synthetic public result remains available.')
+                    body = ('### task Original assignment, lines 1-1\n> Synthetic original task'
+                            if document else 'Synthetic public result remains available.')
                     assert delivery['reminder'].count(body) == 1
                     assert delivery['delivery'] == 'returned_not_confirmed_in_ga_request'
                 step = await exchange('actor_step', actor_attempt=i, step_status='normal',
@@ -121,9 +125,14 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     assert all(o['success'] for o in ops)
     assert all(o['status'] == 'recorded' and o['delivered'] is False
                for o in ops if o['action'] == 'send_reminder')
-    visible = json.loads((responses/'knowledge'/'memory.json').read_text())
-    assert len(visible['knowledge']) == (wakes if save else 0)
-    if options.get('select_material'):
+    if document:
         assert '[r1s1] Task statement (total_lines=1)\n1: Synthetic result' in first_batch['prompt']
-        assert all(item['content'].endswith('lines 1-1]\nSynthetic original task')
-                   for item in visible['knowledge'])
+        path = responses/'knowledge'/'knowledge.md'
+        assert path.read_bytes() == (cycle_path.parent/'knowledge.md').read_bytes()
+        entries = json.loads((cycle_path.parent/'memory.json').read_text())['knowledge']
+        assert len(entries) == wakes
+        assert path.read_text() == ''.join(item['content'] + '\n\n' for item in entries)
+        assert '2: > Synthetic original task' in [o['content'] for o in ops if o['action']=='read'][-1]
+    else:
+        visible = json.loads((responses/'knowledge'/'memory.json').read_text())
+        assert len(visible['knowledge']) == (wakes if save else 0)

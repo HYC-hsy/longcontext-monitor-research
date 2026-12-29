@@ -62,12 +62,13 @@ class MemoryEnabledTerminus2(Terminus2):
         truncation_pairs: int = 0,
         memory_llm=None,
         memory_agent_factory=None,
+        memory=None,
         **kwargs,
     ):
         super().__init__(logs_dir=logs_dir, model_name=model_name, truncation_pairs=truncation_pairs, **kwargs)
 
         # Memory components
-        self._memory = UniversalMemory()
+        self._memory = memory if memory is not None else UniversalMemory()
         self._memory_llm = memory_llm if memory_llm is not None else LiteLLM(
             model_name=memory_model_name,
             api_base=memory_api_base,

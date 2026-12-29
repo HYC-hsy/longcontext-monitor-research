@@ -103,14 +103,16 @@ _NOTE_RULES = '\n\n'.join((_NOTE_BOUNDARY, _RECALL_STEP, _SAVE_STEP, _NOTE_EXAMP
 THINK_REMINDER_SYSTEM = _ORIGINAL_ROLE + '\n\n' + _NOTE_RULES
 INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
 
-_SELECTION_RULES = """The assignment in <task_description> and the work in <task_trajectory> belong to another agent. You choose which passages belong together. The tools copy the selected lines verbatim. Keep the context that distinguishes a proposal, an action and its observed result."""
+_SELECTION_RULES = """The assignment in <task_description> and the work in <task_trajectory> belong to another agent. Choose which passages belong together. Keep the context that distinguishes a proposal, an action and its observed result."""
 
 _SELECTION_TOOLS = """## Tool calls
 
 - Before each send_reminder, call memory_read. All reminders are delivered in order at the end of a normal wake.
 - Immediately before each memory_add or send_reminder, call think alone to plan your selection. After the receipt, make that single call if still useful.
-- In selections, use the source_handle shown inside each pair of brackets and the inclusive start_line and end_line. Choose numbered passages from the assignment or the latest work. For a reminder you may also select a whole memory by its ID from this wake's read.
-- Give saved material a short topic in title. For a reminder, use focus to ask the question that connects the passages. Leave the answer to the task agent. Only your heading and the selected records will be shared.
+- Both tools take only `content`. Cite one or more numbered passages in reading order with {{file:source:first:last}}, e.g. {{file:task:1:2}}. Use the source in brackets. Line numbers include both ends.
+- Save from task or the latest work. Reminders can also quote lines from this wake's memory_read, e.g. {{file:knowledge.md:2:3}}. The tools supply source labels. Earlier notes are not independent evidence.
+- memory_add: %s
+- send_reminder: %s
 - When done, end the wake with a short plain-text reply and no tool calls."""
 
 
@@ -182,9 +184,10 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             from material_selection import MaterialSelection
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
-            self._selection = MaterialSelection()
+            self._selection = MaterialSelection(select_material)
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
-            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, _SELECTION_TOOLS))
+            tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
+            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -195,6 +198,8 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         self._think_buffer = think_buffer
         self._max_wake_rounds = max_wake_rounds
         super().__init__(*args, **kwargs)
+        if self._selection and not hasattr(self.memory, 'read'):
+            raise ValueError('material selection requires a MarkdownBank')
 
     def reset_conversation_history(self):
         super().reset_conversation_history()
@@ -206,15 +211,14 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         work = None if self._task_anchor is None else self._new_trajectory
         return self._selection.begin(self._original_task, work)
 
-    def _format_memory_list(self, entries):
+    def _format_memory_bank(self, observation=''):
         if self._selection is not None:
-            self._selection.notes = {e.id: e.content for e in entries}
-        return super()._format_memory_list(entries)
+            return self._selection.read(self.memory.read())
+        return super()._format_memory_bank(observation)
 
     def _write_content(self, name, args):
-        if self._selection is None:
-            return super()._write_content(name, args)
-        return self._selection.render(name, args)
+        content = super()._write_content(name, args)
+        return self._selection.render(name, content) if self._selection else content
 
     def _build_phase1_prompt(self, observation, step_count):
         prompt = super()._build_phase1_prompt(observation, step_count)

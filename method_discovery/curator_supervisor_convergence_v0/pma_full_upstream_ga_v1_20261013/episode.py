@@ -49,6 +49,7 @@ def stable_initial_text(content: str | list[dict[str, Any]]) -> str:
 
 def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
                        memory_api_key: str | None = None,
+                       response_dir: Path | None = None,
                        memory_profile: dict[str, Any] | None = None,
                        research_candidate: str = "U", pma_batch_rounds: int = 4,
                        citation_review_gate: str | None = None, citation_review_strategy: str | None = None) -> MemoryEnabledTerminus2:
@@ -88,6 +89,9 @@ def construct_upstream(logs_dir: Path, *, memory_api_base: str | None = None,
     manager_options = {}
     if research_candidate == READ_CONTEXT:
         from memory_agent.memory.reminder_tool_memory_agent import ReminderToolMemoryAgent
+        if observation.get('select_material'):
+            from task_knowledge_file import MarkdownBank
+            manager_options['memory'] = MarkdownBank(response_dir or logs_dir)
         manager_options['memory_agent_factory'] = partial(ReminderToolMemoryAgent,
             think_buffer=True, receipt_only_continuation=manager_continuation == 'receipt_only',
             **observer_kwargs(observation))
