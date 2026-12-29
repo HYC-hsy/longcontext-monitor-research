@@ -755,8 +755,7 @@ class MemoryEnabledTerminus2(Terminus2):
             entry["observation"] = observation or ""
             entry["memory_snapshot"] = {
                 "status": self._memory.status or "",
-                "knowledge_count": len(self._memory.knowledge),
-                "procedural_count": len(self._memory.procedural),
+                **self._entry_counts(),
             }
         else:
             entry["error"] = error
@@ -792,12 +791,16 @@ class MemoryEnabledTerminus2(Terminus2):
         }
         traj_path.write_text(json.dumps(traj_data, indent=2, default=str))
 
+    def _entry_counts(self):
+        # Both bank types count knowledge and procedures, excluding status.
+        procedures = len(self._memory.procedural)
+        return {"knowledge_count": len(self._memory) - procedures, "procedural_count": procedures}
+
     def get_memory_stats(self) -> dict:
         """Get memory statistics."""
         return {
             "memory_size": len(self._memory),
-            "knowledge_count": len(self._memory.knowledge),
-            "procedural_count": len(self._memory.procedural),
+            **self._entry_counts(),
             "trigger_count": self._memory_trigger_count,
             "operation_count": self._memory_operation_count,
             "injection_count": self._injection_count,

@@ -5,6 +5,7 @@ from datetime import datetime
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 
 TASK_MEMORY_PATH = '/run/pma-bridge/responses/knowledge/memory.json'
@@ -26,7 +27,7 @@ class _KnowledgeFile:
         if self.path.exists() or self.path.is_symlink():
             raise KnowledgePublicationError('task knowledge file must start fresh')
 
-    def _replace(self, encoded: bytes):
+    def _replace(self, encoded: bytes, *, append=False):
         if self.failed:
             raise KnowledgePublicationError('task knowledge publication previously failed')
         pending = None
@@ -35,6 +36,9 @@ class _KnowledgeFile:
                 raise ValueError('task knowledge path is a symlink')
             fd, pending = tempfile.mkstemp(prefix='.memory-', dir=self.path.parent)
             with os.fdopen(fd, 'wb') as stream:
+                if append:
+                    with self.path.open('rb') as previous:
+                        shutil.copyfileobj(previous, stream)
                 stream.write(encoded)
                 stream.flush()
                 os.fsync(stream.fileno())
@@ -52,12 +56,19 @@ class _KnowledgeFile:
 class MarkdownBank(_KnowledgeFile):
     """One append-only document. Keep write boundaries for the PMA archive."""
 
-    def __init__(self, response_dir: Path):
+    def __init__(self, response_dir: Path, *, initial=()):
+        """Seed isolated replays with ordered MemoryEntry snapshots from a document bank."""
+        self._writes = {}
+        parts = []
+        for entry in initial:
+            if not entry.id or entry.id in self._writes:
+                raise ValueError('initial knowledge requires distinct nonempty IDs')
+            self._writes[entry.id] = (len(entry.content), entry.created_at)
+            parts.append(entry.content + '\n\n')
         super().__init__(response_dir, 'knowledge.md')
         self.status = ''
         self.procedural = []
-        self._writes = []
-        self._replace(b'')
+        self._replace(''.join(parts).encode('utf-8'))
 
     def read(self):
         if self.path.is_symlink():
@@ -68,32 +79,39 @@ class MarkdownBank(_KnowledgeFile):
             raise KnowledgePublicationError('cannot read knowledge.md') from exc
 
     def save_knowledge(self, content):
-        previous = self.read()
-        start = len(previous)
-        self._replace((previous + content + '\n\n').encode('utf-8'))
-        ident = str(len(self._writes) + 1)
-        self._writes.append((ident, start, start + len(content), datetime.now().isoformat()))
+        number = len(self._writes) + 1
+        while str(number) in self._writes:
+            number += 1
+        ident = str(number)
+        self._replace((content + '\n\n').encode('utf-8'), append=True)
+        self._writes[ident] = (len(content), datetime.now().isoformat())
         return ident
 
     def __len__(self):
-        return len(self._writes)
+        return len(self._writes) + len(self.procedural)
 
     def update_status(self, text):
         self.status = text
 
+    def _entries(self, text):
+        from memory_agent.memory.universal_memory import MemoryEntry
+        start = 0
+        for ident, (length, created_at) in self._writes.items():
+            yield MemoryEntry(ident, text[start:start + length], created_at)
+            start += length + 2
+
     @property
     def knowledge(self):
-        from memory_agent.memory.universal_memory import MemoryEntry
-        text = self.read()
-        return [MemoryEntry(ident, text[start:end], created_at)
-                for ident, start, end, created_at in self._writes]
+        """Read-only snapshot. Add entries through save_knowledge."""
+        return tuple(self._entries(self.read()))
 
     def save_to_file(self, path):
         from memory_agent.memory.universal_memory import UniversalMemory
+        text = self.read()
         archive = UniversalMemory()
-        archive.knowledge.extend(self.knowledge)
+        archive.knowledge.extend(self._entries(text))
         archive.save_to_file(path)
-        Path(path).with_name(self.path.name).write_bytes(self.path.read_bytes())
+        Path(path).with_name(self.path.name).write_bytes(text.encode('utf-8'))
 
 
 class TaskKnowledgeFile(_KnowledgeFile):

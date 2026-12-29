@@ -352,10 +352,11 @@ class PMAEpisode:
                                                text, event["sequence"])
         if self.agent._reset_status_on_episode:
             self.agent._memory.update_status("")
-        for reset, entries in (
-                (self.agent._reset_knowledge_on_episode, self.agent._memory.knowledge),
-                (self.agent._reset_procedural_on_episode, self.agent._memory.procedural)):
+        for reset, name in (
+                (self.agent._reset_knowledge_on_episode, 'knowledge'),
+                (self.agent._reset_procedural_on_episode, 'procedural')):
             if reset:
+                entries = getattr(self.agent._memory, name)
                 if getattr(self.agent, "_research_candidate", None) == "pma_gap_evidence_v1":
                     for entry in list(entries):
                         self.agent._memory.delete_bound(entry.id, cycle_id="episode_reset")

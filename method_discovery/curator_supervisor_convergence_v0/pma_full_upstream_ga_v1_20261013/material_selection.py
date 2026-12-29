@@ -2,19 +2,31 @@
 from __future__ import annotations
 
 import re
-from textwrap import indent
+from dataclasses import replace
+from io import StringIO
 
 from observer_view import show_sources
 from pma_model_profile import MATERIAL_LIMITS
-from source_protocol_v2 import line_spans
 
 # GenericAgent's file range syntax, scoped to visible sources, never host paths.
 _REF = re.compile(r'\{\{file:([^{}:\s]+):([0-9]+):([0-9]+)\}\}')
+MAX_MATERIAL_CHARS = 30_000  # Combined expanded saves and reminders per wake.
+
+
+def _file_lines(text):
+    # Match Task's file_read while preserving the original line endings in excerpts.
+    return StringIO(text, newline='')
 
 
 def _block(label, text):
     label = ' '.join(label.splitlines())
-    return f'### {label}\n' + indent(text, '> ', lambda _: True)
+    return f'### {label}\n' + ''.join('> ' + row for row in _file_lines(text))
+
+
+def legacy_notes(entries):
+    """Import free-text history as manager notes, never as attributed source excerpts."""
+    for entry in entries:
+        yield replace(entry, content=_block('Manager note', entry.content))
 
 
 class MaterialSelection:
@@ -46,10 +58,10 @@ class MaterialSelection:
         return tools
 
     def _show(self, handle, label, text):
-        spans = line_spans(text)
-        self.sources[handle] = (label, text, spans)
-        lines = '\n'.join(f'{n}: {row[2]}' for n, row in enumerate(spans, 1))
-        return f'[{handle}] {label} (total_lines={len(spans)})\n{lines}'
+        rows = list(_file_lines(text))
+        self.sources[handle] = (label, rows)
+        lines = '\n'.join(f'{n}: ' + row.rstrip('\r\n') for n, row in enumerate(rows, 1))
+        return f'[{handle}] {label} (total_lines={len(rows)})\n{lines}'
 
     def begin(self, task, trajectory):
         self.sources.clear()
@@ -67,29 +79,40 @@ class MaterialSelection:
             raise ValueError('Save only the assignment or recent work. Use knowledge.md in reminders.')
         if handle not in self.sources:
             raise ValueError('Use a displayed source. Read knowledge.md in this wake before citing it.')
-        label, text, spans = self.sources[handle]
+        label, rows = self.sources[handle]
         start, end = int(first), int(last)
-        if not 1 <= start <= end <= len(spans):
-            raise ValueError(f'Choose an inclusive range in {handle} from 1 to {len(spans)}.')
-        excerpt = text[spans[start - 1][0]:spans[end - 1][1]]
+        if not 1 <= start <= end <= len(rows):
+            raise ValueError(f'Choose an inclusive range in {handle} from 1 to {len(rows)}.')
+        selected = rows[start - 1:end]
+        excerpt = ''.join(selected[:-1]) + selected[-1].rstrip('\r\n')
         if not excerpt.strip():
             raise ValueError('Select a nonblank passage.')
         if handle != 'knowledge.md':
             return _block(f'{handle} {label}, lines {start}-{end}', excerpt)
 
         # Only the renderer writes headings. Restore attribution on a partial quote.
-        if not any(row.startswith('> ') and row[2:].strip() for _, _, row in spans[start - 1:end]):
+        if not any(row.startswith('> ') and row[2:].strip() for row in selected):
             raise ValueError('Include the body of a saved passage, not only its heading.')
         if excerpt.startswith('> '):
             for i in range(start - 2, -1, -1):
-                if spans[i][2].startswith('### '):
-                    excerpt = spans[i][2] + '\n' + excerpt
+                if rows[i].startswith('### '):
+                    excerpt = rows[i] + excerpt
                     break
             else:
                 raise ValueError('Missing source heading in knowledge.md.')
         return f'[knowledge.md, lines {start}-{end}]\n{excerpt}'
 
-    def render(self, name, content):
+    def _parts(self, name, content, refs):
+        pos = 0
+        for ref in refs:
+            if note := content[pos:ref.start()].strip():
+                yield _block('Manager note', note)
+            yield self._excerpt(name, ref)
+            pos = ref.end()
+        if note := content[pos:].strip():
+            yield _block('Manager note', note)
+
+    def render(self, name, content, *, used_chars=0):
         refs = list(_REF.finditer(content))
         notes = _REF.sub('', content)
         if not refs or '{{file:' in notes:
@@ -98,12 +121,13 @@ class MaterialSelection:
         if limit is not None and len(''.join(notes.split())) > limit:
             raise ValueError(f'{name} allows {limit} non-whitespace characters outside references. '
                              'Shorten or omit the notes and retry after think.')
-        parts, pos = [], 0
-        for ref in refs:
-            if note := content[pos:ref.start()].strip():
-                parts.append(_block('Manager note', note))
-            parts.append(self._excerpt(name, ref))
-            pos = ref.end()
-        if note := content[pos:].strip():
-            parts.append(_block('Manager note', note))
+        parts = []
+        remaining = MAX_MATERIAL_CHARS - used_chars
+        for part in self._parts(name, content, refs):
+            remaining -= len(part) + (2 if parts else 0)
+            if remaining < 0:
+                available = max(0, MAX_MATERIAL_CHARS - used_chars)
+                raise ValueError(f'{name} was not executed. {available} expanded characters remain '
+                                 'this wake. Select fewer lines after think or finish this wake.')
+            parts.append(part)
         return '\n\n'.join(parts)

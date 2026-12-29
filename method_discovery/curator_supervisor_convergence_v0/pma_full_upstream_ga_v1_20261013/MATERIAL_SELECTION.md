@@ -45,9 +45,22 @@
 
 ## 数据路径
 
-- [选材工具](material_selection.py)使用 [GenericAgent 的文件引用语法](../../../GenericAgent-main/ga.py#L248)，行号从 1 起且包含两端。GA 的 `expand_file_refs` 会打开文件路径，管理者只允许从当前已展示的来源取材，因此用仓内 [line_spans](source_protocol_v2.py) 在内存定位。引用只展开一次，原文里的引用不会递归执行。来源和许可见[轨迹阅读视图](OBSERVER_INPUT.md)。
+- [选材工具](material_selection.py)使用 [GenericAgent 的文件引用语法](../../../GenericAgent-main/ga.py#L248)，行号从 1 起且包含两端。工具只在已展示的材料中定位，按 [Task 的 file_read](../../../GenericAgent-main/ga.py#L284) 使用 CR、LF 和 CRLF 分行，保留原有行尾。引用只展开一次，原文里的引用不会递归执行。来源和许可见[轨迹阅读视图](OBSERVER_INPUT.md)。
 - 入库可引用原题和本次新轨迹。提醒还可引用本次唤醒最后一次读到的 `knowledge.md`，支持多个不连续区间。节选中间一行也会保留来源标题。行首 `> ` 是 Markdown 引用标识。
 - [MarkdownBank](task_knowledge_file.py) 由管理者单写，按顺序追加，原子替换文件。Task 通过现有只读挂载访问 `/run/pma-bridge/responses/knowledge/knowledge.md`。运行中只记录写入边界和时间等元数据。收尾时归档同一份文件并按写入边界导出 `memory.json` 供旧审计工具读取。旧模式继续发布原 JSON。
+
+## 运行保护
+
+三组每次唤醒共用以下上限。
+
+- 入库和提醒的展开正文合计最多 30,000 字符，计入来源、补充文字和段间分隔。超限调用整体拒绝，不会扣减剩余量。可以缩小范围后重试。此限制只计本次新增材料，不裁剪原任务、历史库或工具回执。
+- 连续三轮写入失败会终止本次唤醒。只有写入成功才重置这个计数，读库和 `think` 不会重置。选材模式默认最多调用模型 32 轮，显式指定的 `max_wake_rounds` 优先。异常唤醒沿用原有失败处理，未送达的提醒不投递。
+
+## 离线重放
+
+每次重放使用独立目录。用 `bank = MarkdownBank(response_dir, initial=entries)` 恢复切点前按序保存的 Markdown `MemoryEntry`，构造管理者时传入 `memory=bank`。若输入来自旧自由文本库，改用 `initial=legacy_notes(entries)`，由 [legacy_notes](material_selection.py) 把每条旧判断标作 `Manager note`。仅使用切点前已写入的记录。
+
+`bank.knowledge` 提供只读快照。不要再用 `.knowledge.extend(...)` 初始化。启动前逐字核对原生 Markdown 快照和首次读库结果，旧自由文本转入的场景单独注明格式转换。
 
 ## 比较口径
 

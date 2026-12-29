@@ -169,6 +169,9 @@ class PMAWakeBudgetExhausted(RuntimeError):
     """The buffered wake reached its explicit model-call budget without finishing."""
 
 
+MAX_SELECTION_ROUNDS = 32
+
+
 class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     """Original reminder loop, optionally requiring think before each write."""
 
@@ -185,6 +188,8 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
             self._selection = MaterialSelection(select_material)
+            if max_wake_rounds is None:
+                max_wake_rounds = MAX_SELECTION_ROUNDS
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
             tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
             self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
@@ -218,7 +223,11 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def _write_content(self, name, args):
         content = super()._write_content(name, args)
-        return self._selection.render(name, content) if self._selection else content
+        if self._selection is None:
+            return content
+        used = sum(len(op.content) + 2 for op in self._phase1_operations
+                   if op.success and op.action in ('add', 'send_reminder'))
+        return self._selection.render(name, content, used_chars=used)
 
     def _build_phase1_prompt(self, observation, step_count):
         prompt = super()._build_phase1_prompt(observation, step_count)
@@ -296,7 +305,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     async def _call_llm_phase1(self, user_prompt):
         prior = self._p1_prior(user_prompt, new_wake=True)
         self._new_trajectory = None
-        error_rounds = empty_rounds = 0
+        error_rounds = empty_rounds = failed_writes = 0
         thought_ready = False
         while True:
             if (self._think_buffer and self._max_wake_rounds is not None
@@ -345,6 +354,12 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             empty_rounds = empty_rounds + 1 if not operations else 0
             if error_rounds >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:
                 raise PMAToolRecoveryExhausted(f'{error_rounds} consecutive tool-error rounds')
+            # The mandatory think between write attempts is not a successful retry.
+            if self._think_buffer and any(op.action in ('memory_add', 'add', 'send_reminder')
+                                          for op in operations):
+                failed_writes = failed_writes + 1 if failed else 0
+                if failed_writes >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:
+                    raise PMAToolRecoveryExhausted(f'{failed_writes} failed write attempts without progress')
             if empty_rounds >= MAX_CONSECUTIVE_DECISION_ERROR_ROUNDS:
                 raise PMADecisionRecoveryExhausted(f'{empty_rounds} invalid no-tool responses')
             user_prompt = (

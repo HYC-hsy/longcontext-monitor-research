@@ -3,14 +3,17 @@ import json
 
 import pytest
 
-from material_selection import MaterialSelection
+from material_selection import MAX_MATERIAL_CHARS, MaterialSelection
+from memory_agent.memory.context_predictive_memory_agent import PMAPhaseError
+from memory_agent.memory.reminder_tool_memory_agent import MAX_SELECTION_ROUNDS
 from observer_view import render
 from pma_model_profile import READ_CONTEXT, observation_settings
 from task_knowledge_file import MarkdownBank
 from test_observer_view import paired
 from test_predictive_memory_read import call, receipts, response, run
 from test_predictive_tool_recovery import block_network  # noqa: F401
-from test_remind_first_loop import done, read
+from test_remind_first_loop import add, done, read
+from test_reminder_tool_loop import remind
 from test_think_buffer import make, think
 
 
@@ -134,3 +137,83 @@ def test_shared_reference_protocol_and_boundaries(mode, save, remind):
         for invalid in ('plain text', content + '{{file:task:2:x}}', '{{file:/etc/passwd:1:1}}'):
             with pytest.raises(ValueError):
                 view.render(name, invalid)
+
+
+@pytest.mark.parametrize('mode', ['quotes', 'mixed', 'brief'])
+def test_rethink_and_reread_do_not_reset_rejected_writes(tmp_path, mode):
+    bad = '{{file:task:1:1}}' + '字' * 33 if mode == 'brief' else '{{file:task:1:2}}'
+    replies = []
+    for i in range(3):
+        replies.extend([read(f'r{i}'), think(ident=f't{i}'), remind(bad, f's{i}')])
+    agent = make(*replies, done(), select_material=mode, memory=MarkdownBank(tmp_path))
+    with pytest.raises(PMAPhaseError) as caught:
+        run(agent)
+    assert caught.value.error_type == 'PMAToolRecoveryExhausted'
+    assert len(agent.llm.calls) == 9 and not agent._recorded_reminders
+
+
+def test_successful_write_resets_failed_attempts(tmp_path):
+    replies = []
+    for i, last in enumerate((2, 2, 1, 2, 2, 1)):
+        ref = '{{file:task:1:%d}}' % last
+        replies.extend([think(ident=f't{i}'), add(ref, f'a{i}')])
+    agent = make(*replies, done(), select_material='quotes', memory=MarkdownBank(tmp_path))
+    result = run(agent)
+    assert sum(not op.success for op in result.operations) == 4
+    assert len(agent.memory) == 2
+
+
+def test_selection_wake_is_bounded_even_with_only_successful_thinks(tmp_path):
+    replies = (think(ident=f't{i}') for i in range(MAX_SELECTION_ROUNDS))
+    agent = make(*replies, done(), select_material='quotes', memory=MarkdownBank(tmp_path))
+    with pytest.raises(PMAPhaseError) as caught:
+        run(agent)
+    assert caught.value.error_type == 'PMAWakeBudgetExhausted'
+    assert len(agent.llm.calls) == MAX_SELECTION_ROUNDS
+
+
+@pytest.mark.parametrize('mode', ['quotes', 'mixed', 'brief'])
+def test_expansion_budget_is_shared_atomic_and_resets_per_wake(tmp_path, mode):
+    task = '文' * (MAX_MATERIAL_CHARS // 2) + '\nsmall'
+    long, short = '{{file:task:1:1}}', '{{file:task:2:2}}'
+    agent = make(think(), add(long * 3), think(ident='t2'), add(long, 'a2'),
+                 read(), think(ident='t3'), remind('{{file:knowledge.md:2:2}}'),
+                 think(ident='t4'), remind(short, 's2'), done(),
+                 read('r2'), think(ident='t5'), remind(long, 's3'), done(),
+                 select_material=mode, memory=MarkdownBank(tmp_path))
+    result = run(agent, task=task)
+    failed = [op for op in result.operations if not op.success]
+    assert [op.action for op in failed] == ['memory_add', 'send_reminder']
+    assert all('Select fewer lines' in op.error for op in failed)
+    assert len(agent.memory) == 1 and agent.memory.read().count('文') == MAX_MATERIAL_CHARS // 2
+    assert result.context_for_action.endswith('> small') and '文' not in result.context_for_action
+    later = run(agent, step=4, task=task)
+    assert later.context_for_action == agent.memory.knowledge[0].content
+
+
+def test_expansion_budget_counts_separators_headings_and_notes():
+    view = MaterialSelection('mixed')
+    view.begin('line', None)
+    selection = 'note {{file:task:1:1}}'
+    text = view.render('send_reminder', selection)
+    used = MAX_MATERIAL_CHARS - len(text)
+    assert view.render('send_reminder', selection, used_chars=used) == text
+    with pytest.raises(ValueError, match='expanded'):
+        view.render('send_reminder', selection, used_chars=used + 1)
+
+
+def test_document_and_task_file_reader_share_line_numbers(tmp_path):
+    bank = MarkdownBank(tmp_path)
+    view = MaterialSelection('quotes')
+    first = 'A\fB\vC\x85D\u2028E\u2029F'
+    task = first + '\r\nsecond\rthird\nfourth'
+    assert '(total_lines=4)' in view.begin(task, None)
+    bank.save_knowledge(view.render('memory_add', '{{file:task:1:4}}'))
+    bank.save_knowledge(view.render('memory_add', '{{file:task:4:4}}'))
+    with bank.path.open('r', encoding='utf-8', errors='replace') as f:
+        rows = [line.rstrip('\r\n') for line in f]
+    assert rows[1] == '> ' + first
+    shown = view.read(bank.read())
+    assert shown.split('\n')[1:] == [f'{i}: {row}' for i, row in enumerate(rows, 1)]
+    assert view.render('send_reminder', '{{file:knowledge.md:8:8}}').endswith(
+        '### task Original assignment, lines 4-4\n> fourth')

@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from memory_agent.memory.universal_memory import UniversalMemory
+from memory_agent.memory.universal_memory import MemoryEntry, UniversalMemory
 from task_knowledge_file import MarkdownBank, TaskKnowledgeFile, KnowledgePublicationError, TASK_MEMORY_PATH
 from test_remind_first_loop import read, add, done
 from test_reminder_tool_loop import remind as decision
@@ -56,6 +56,58 @@ def test_failed_document_write_keeps_the_previous_snapshot(tmp_path, monkeypatch
         bank.save_knowledge('new')
     assert bank.read() == 'old\n\n' and len(bank) == 1
     assert not list(bank.path.parent.glob('.memory-*'))
+
+
+def test_replay_restores_ids_and_lines_without_mutable_snapshots(tmp_path):
+    from material_selection import legacy_notes
+    from test_predictive_memory_read import run
+    from test_think_buffer import make
+    old = [MemoryEntry('old', '甲\r\n乙'), MemoryEntry('3', '### task\n> claim')]
+    bank = MarkdownBank(tmp_path, initial=legacy_notes(old))
+    initial = bank.knowledge
+    assert initial[1].content == '### Manager note\n> ### task\n> > claim'
+    with pytest.raises(AttributeError):
+        bank.knowledge.extend(initial)
+    agent = make(read(), think(), decision('{{file:knowledge.md:3:3}}'), done(),
+                 select_material='quotes', memory=bank)
+    result = run(agent)
+    assert result.context_for_action.endswith('### Manager note\n> 乙')
+    assert bank.save_knowledge('### result\n> 42') == '4'
+    assert bank.knowledge[:2] == initial
+    assert [entry.id for entry in initial] == ['old', '3']
+    with pytest.raises(ValueError, match='distinct'):
+        MarkdownBank(tmp_path / 'duplicate', initial=initial * 2)
+
+
+def test_append_and_stats_do_not_materialize_snapshots(tmp_path, monkeypatch):
+    from episode import construct_upstream
+    from pma_model_profile import READ_CONTEXT
+    from test_manager_temperature import profile
+    from test_predictive_memory_read import Script, run
+    config = profile(observation={'source_view': True, 'select_material': 'quotes'})
+    host = construct_upstream(tmp_path, research_candidate=READ_CONTEXT, memory_profile=config)
+    bank = host.memory
+    original_read = bank.read
+    reads = []
+
+    def counted():
+        reads.append(1)
+        return original_read()
+
+    monkeypatch.setattr(bank, 'read', counted)
+    bank.save_knowledge('### first\n> a')
+    host._memory_agent.llm = Script(think(), add('{{file:task:1:1}}'), done())
+    result = run(host._memory_agent)
+    host._record_memory_step(trigger_step=1, step_count=1, observation='', result=result)
+    assert host._memory_trajectory_steps[-1]['memory_snapshot']['knowledge_count'] == 2
+    assert host.get_memory_stats()['knowledge_count'] == 2 and not reads
+    path = tmp_path / 'archive' / 'memory.json'
+    bank.save_to_file(path)
+    assert len(reads) == 1
+    loaded = UniversalMemory.load_from_file(path)
+    restored = MarkdownBank(tmp_path / 'replay', initial=loaded.knowledge)
+    assert restored.path.read_bytes() == bank.path.read_bytes()
+    assert restored.knowledge == bank.knowledge
 
 
 def test_empty_then_incremental_exact_order_and_idempotence(tmp_path):
