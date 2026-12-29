@@ -16,7 +16,7 @@ import tomllib
 
 from long_context_bench.scripts.isolated_run_bundle import digest_tree
 
-from .offline_launcher import (STAGE, TASKS, _prepare_common,
+from .offline_launcher import (CHANNEL_RUN_LABEL, STAGE, TASKS, _prepare_common,
                                capture_mounts, clean_owned_containers)
 from .pma_harbor_hooks import verify_live_spec
 from .export_official_evaluator import (COMMIT as OFFICIAL_COMMIT,
@@ -422,27 +422,77 @@ def _native_trial_result(root: Path) -> dict:
             'verifier': data.get('verifier')}
 
 
-def _owned_volume_clearance(root: Path) -> dict:
+def _inspect_volume(name: str) -> dict | None:
+    result = subprocess.run(['docker', 'volume', 'inspect', name],
+                            capture_output=True, text=True, timeout=30)
+    if result.returncode and 'no such volume' in result.stderr.lower():
+        return None
+    result.check_returncode()
+    volumes = json.loads(result.stdout)
+    if not isinstance(volumes, list) or len(volumes) != 1:
+        raise ValueError('expected one volume')
+    volume = volumes[0]
+    if not isinstance(volume, dict) or volume.get('Name') != name:
+        raise ValueError('unexpected volume identity')
+    return volume
+
+
+def _remove_unused_channel(volume: dict, mount: dict, run_id: str) -> bool:
+    name = volume['Name']
+    labels = volume.get('Labels')
+    if not isinstance(labels, dict):
+        return False
+    project = labels.get('com.docker.compose.project')
+    if (not project or name != f'{project}_model-channel' or
+            labels.get('com.docker.compose.volume') != 'model-channel' or
+            labels.get(CHANNEL_RUN_LABEL) != run_id or
+            mount.get('RW') is not False or not mount.get('Source') or
+            volume.get('Mountpoint') != mount['Source']):
+        return False
+    attached = subprocess.run(['docker', 'ps', '-aq', '--filter', f'volume={name}'],
+                              capture_output=True, text=True, timeout=30, check=True)
+    if attached.stdout.strip():
+        return False
+    # Non-forced removal lets Docker refuse a new attachment after the check.
+    subprocess.run(['docker', 'volume', 'rm', name], capture_output=True,
+                   text=True, timeout=30, check=True)
+    return _inspect_volume(name) is None
+
+
+def _owned_volume_clearance(root: Path, cleanup_run_id: str | None = None) -> dict:
     try:
         identity = json.loads((root / 'archive/agent_start_identity.json').read_text(
             encoding='utf-8'))
     except (OSError, ValueError):
         return {'status': 'unknown', 'reason': 'mount_identity_unavailable'}
-    names = {m.get('Name') for m in identity.get('mounts', [])
-             if m.get('Type') == 'volume'}
-    if None in names or not names:
+    mounts = identity.get('mounts') if isinstance(identity, dict) else None
+    if not isinstance(mounts, list) or not all(isinstance(m, dict) for m in mounts):
+        return {'status': 'unknown', 'reason': 'mount_identity_unavailable'}
+    names = [m.get('Name') for m in mounts if m.get('Type') == 'volume']
+    if not names or not all(isinstance(n, str) and re.fullmatch(r'\w[\w.-]*', n) for n in names):
         return {'status': 'unknown', 'reason': 'owned_volume_names_unavailable'}
+    names = sorted(set(names))
+    channels = [m for m in mounts if m.get('Destination') == '/run/model-channel']
+    channel = channels[0] if len(channels) == 1 else None
+    may_remove = (cleanup_run_id and identity.get('run_id') == cleanup_run_id and
+                  channel and channel.get('Type') == 'volume')
     remaining = []
-    for name in sorted(names):
-        check = subprocess.run(['docker', 'volume', 'inspect', name],
-                               capture_output=True, text=True, timeout=30)
-        if check.returncode == 0:
-            remaining.append(name)
-        elif 'no such volume' not in check.stderr.lower():
-            return {'status': 'unknown', 'reason': 'docker_volume_inspect_failed',
+    removed = []
+    for name in names:
+        try:
+            volume = _inspect_volume(name)
+            if volume is None:
+                continue
+            if (may_remove and name == channel['Name'] and
+                    _remove_unused_channel(volume, channel, cleanup_run_id)):
+                removed.append(name)
+            else:
+                remaining.append(name)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return {'status': 'unknown', 'reason': 'docker_volume_clearance_failed',
                     'name': name}
     return {'status': 'clean' if not remaining else 'remaining',
-            'names': sorted(names), 'remaining': remaining}
+            'names': names, 'remaining': remaining, 'removed': removed}
 
 
 def run_live(args) -> dict:
@@ -1010,7 +1060,9 @@ def run_live(args) -> dict:
             cleanup_errors.append(f'container_cleanup_unknown:{type(exc).__name__}:{exc}')
             remaining = None
         native_shared = _native_schema(manifest)
-        volumes = _owned_volume_clearance(root) if native_shared else None
+        cleanup_run_id = (args.run_id if result != 0 and remaining == [] and not cleanup_errors
+                          else None)
+        volumes = _owned_volume_clearance(root, cleanup_run_id) if native_shared else None
         frozen = root / 'archive' / ('agent_end_native.json' if native_shared else
                                      'agent_end_frozen.json')
         release = root / 'archive/verification_released.json'

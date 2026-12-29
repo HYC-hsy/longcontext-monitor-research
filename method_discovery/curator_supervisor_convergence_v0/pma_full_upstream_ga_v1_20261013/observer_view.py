@@ -149,8 +149,10 @@ def show_sources(trajectory, show):
             if not isinstance(value, str):
                 text = json.dumps(value, ensure_ascii=False)
                 label += ' (JSON)'
-            handle = f"r{record['round']}s{next(ids)}"
-            bodies.append(show(handle, label, text))
+            turn, passage = record['round'], next(ids)
+            handle = f"r{turn}s{passage}"
+            origin = f'{label} (round {turn}, passage {passage})'
+            bodies.append(show(handle, label, text, origin=origin))
             parent[key] = {'source_handle': handle}
 
         if source == _SOURCES['assistant']:

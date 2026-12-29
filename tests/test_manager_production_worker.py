@@ -14,19 +14,9 @@ from test_predictive_tool_recovery import block_network  # noqa: F401
 from worker_main import serve
 
 
-@pytest.mark.parametrize('save,options', [
-    (False, {}), (True, {}), (True, {'start': 'brief'}),
-    (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
-    *((True, {'source_view': True, 'independent_role': True, 'select_material': mode})
-      for mode in ('quotes', 'mixed', 'brief')),
-    (True, {'commission': 'full'}),
-    (True, {'work_view': True, 'commission': 'short'}),
-    (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
-])
-def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save, options):
+def run_worker(tmp_path, monkeypatch, save, options, expected_deliveries):
     pinned = options.get('start') == 'pinned'
     document = options.get('select_material')
-    wakes = 1 if pinned else 2
     requests, responses = tmp_path / 'spool' / 'requests', tmp_path / 'spool' / 'responses'
     requests.mkdir(parents=True)
     responses.mkdir()
@@ -59,14 +49,19 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
             else:
                 pytest.fail('Worker did not become ready')
             expected_file = 'knowledge.md' if document else 'memory.json'
-            assert [p.name for p in (responses/'knowledge').iterdir()] == [expected_file]
+            knowledge = responses/'knowledge'
+            assert [p.name for p in knowledge.iterdir()] == [expected_file]
+            if document:
+                assert (knowledge/expected_file).read_bytes() == b''
+            else:
+                assert json.loads((knowledge/expected_file).read_text())['knowledge'] == []
             start = await exchange('task_start', initial_user_content='Synthetic original task',
                                    trajectory_schema='public-task-trajectory-v1')
             assert start['triggered'] == (not pinned)
             assert start.get('observation', {}) == options
             for i in range(1, 6):
                 delivery = await exchange('before_actor_call', actor_attempt=i)
-                expected = i == 5 or (i == 1 and not pinned)
+                expected = i in expected_deliveries
                 assert (delivery['status'] == 'reminder') == expected
                 if expected:
                     body = ('### task Original assignment, lines 1-1\n> Synthetic original task'
@@ -91,6 +86,23 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 await asyncio.gather(worker, return_exceptions=True)
 
     asyncio.run(exercise())
+    return private, responses
+
+
+@pytest.mark.parametrize('save,options', [
+    (False, {}), (True, {}), (True, {'start': 'brief'}),
+    (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
+    *((True, {'source_view': True, 'independent_role': True, 'select_material': mode})
+      for mode in ('quotes', 'mixed', 'brief')),
+    (True, {'commission': 'full'}),
+    (True, {'work_view': True, 'commission': 'short'}),
+    (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
+])
+def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeypatch, save, options):
+    pinned = options.get('start') == 'pinned'
+    document = options.get('select_material')
+    wakes = 1 if pinned else 2
+    private, responses = run_worker(tmp_path, monkeypatch, save, options, {5} if pinned else {1, 5})
     identity = json.loads((private/'archive/worker_environment.json').read_text())
     assert identity['schema'] == 'pma-worker-environment-v1'
     assert 'litellm' in identity['packages']
@@ -136,3 +148,36 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     else:
         visible = json.loads((responses/'knowledge'/'memory.json').read_text())
         assert len(visible['knowledge']) == (wakes if save else 0)
+
+
+def test_worker_survives_rejected_writes_and_delivers_only_next_wake(tmp_path, monkeypatch):
+    import worker_main
+    from test_predictive_memory_read import Script, receipts
+    from test_remind_first_loop import read, add, done
+    from test_reminder_tool_loop import remind
+    from test_think_buffer import think
+
+    original = '{{file:task:1:1}}'
+    saved = '{{file:knowledge.md:2:2}}'
+    script = Script(
+        read(), think(), add(original), think(ident='t2'), remind(original),
+        think(ident='t3'), add('{{file:r1s3:142:157}}', 'stale'), add(saved, 'no-think'),
+        think(ident='t4'), add(saved, 'forbidden'),
+        read('next'), think(ident='t5'), remind(saved, 'valid'), done())
+    audit = worker_main.install_transport_audit
+
+    def install(agent, archive):
+        agent._memory_llm.call = script.call
+        return audit(agent, archive)
+
+    monkeypatch.setattr(worker_main, 'install_transport_audit', install)
+    options = {'source_view': True, 'independent_role': True, 'select_material': 'quotes'}
+    private, responses = run_worker(tmp_path, monkeypatch, True, options, {5})
+    assert json.loads((private/'worker_exit.json').read_text())['task_end_saved']
+    cycles = (private/'archive/memory_cycle.jsonl').read_text().splitlines()
+    assert [json.loads(line)['outcome'] for line in cycles] == [
+        'wake_tool_recovery_exhausted', 'wake_no_tool']
+    assert len(script.calls) == 14
+    assert 'knowledge.md' in receipts(script.calls[10])[-1]['error']
+    assert 'Synthetic original task' in receipts(script.calls[11])[-1]['content']
+    assert (responses/'knowledge/knowledge.md').read_text().count('Synthetic original task') == 1

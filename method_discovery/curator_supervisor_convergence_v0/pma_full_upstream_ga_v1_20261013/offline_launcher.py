@@ -26,6 +26,7 @@ TASKS = {
     "cancel-async-tasks": "alexgshaw/cancel-async-tasks:20251031",
 }
 STAGE = Path(__file__).resolve().parent
+CHANNEL_RUN_LABEL = 'io.pma.run-id'
 
 
 def image_identity(tag: str) -> dict:
@@ -270,6 +271,8 @@ def _prepare_common(args, *, fake_gateway: bool) -> dict:
     elif pos:
         (root / 'control' / 'pos_archive').mkdir()
     config = json.loads(compose.read_text(encoding="utf-8"))
+    if not fake_gateway:
+        config['volumes']['model-channel'].setdefault('labels', {})[CHANNEL_RUN_LABEL] = args.run_id
     if args.condition == "B" or (pos and manifest.get('config', {}).get('name') in
                                   ('pos_pma_complement_v1', 'pos_pma_shared_view_v1') and
                                   (manifest.get('zero_model_fixture_only') is False or

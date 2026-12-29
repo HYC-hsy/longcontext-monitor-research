@@ -271,13 +271,16 @@ def test_real_launcher_builds_bound_worker_and_task_commands(
     monkeypatch.setattr(launcher, '_require_evaluation_state_contract', lambda *_: None)
     monkeypatch.setattr(launcher, 'clean_owned_containers', lambda *_: [])
     monkeypatch.setattr(launcher, 'capture_mounts', lambda *_a, **_k: [])
-    monkeypatch.setattr(launcher, '_owned_volume_clearance', lambda *_: {'status': 'clean'})
+    clearance = Mock(return_value={'status': 'clean'})
+    monkeypatch.setattr(launcher, '_owned_volume_clearance', clearance)
     environment = importlib.import_module(DRIVER + '.worker_environment')
     monkeypatch.setattr(environment, 'probe_worker', lambda _: manifest['worker_environment'])
     monkeypatch.setattr(launcher.subprocess, 'Popen', start)
     monkeypatch.setattr(launcher.subprocess, 'run', lambda command, **_: SimpleNamespace(
         stdout='459ff6ec99417589b7f679d14ddf3b3f0ae4f1dc' if 'rev-parse' in command else ''))
     outcome = launcher.run_live(args)
+    failed_start = condition == 'B' and ready_rounds != rounds
+    clearance.assert_called_once_with(root, args.run_id if failed_start else None)
     if rounds == 4:
         assert outcome['primary_failure'] is None, outcome
         command, env = calls[-1]

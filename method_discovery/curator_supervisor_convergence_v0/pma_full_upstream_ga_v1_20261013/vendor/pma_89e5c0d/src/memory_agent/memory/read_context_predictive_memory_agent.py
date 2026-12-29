@@ -397,6 +397,9 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                     raise ValueError("unsupported tool; available tools: " + ", ".join(
                         tool["function"]["name"] for tool in self.get_tools_schema()))
             except Exception as exc:
+                # A selection wake may skip invalid input, never a failed tool backend.
+                if getattr(self, '_selection', None) is not None and not isinstance(exc, ValueError):
+                    raise
                 operation = MemoryOperation(action=name, success=False, error=str(exc))
             operations.append(operation)
             receipt = {"action": operation.action, "success": operation.success,

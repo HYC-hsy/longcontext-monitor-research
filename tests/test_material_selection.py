@@ -5,10 +5,11 @@ import pytest
 
 from material_selection import MAX_MATERIAL_CHARS, MaterialSelection
 from memory_agent.memory.context_predictive_memory_agent import PMAPhaseError
+from memory_agent.memory.ga_context_history import GAHistoryIntegrityError
 from memory_agent.memory.reminder_tool_memory_agent import MAX_SELECTION_ROUNDS
 from observer_view import render
 from pma_model_profile import READ_CONTEXT, observation_settings
-from task_knowledge_file import MarkdownBank
+from task_knowledge_file import KnowledgePublicationError, MarkdownBank
 from test_observer_view import paired
 from test_predictive_memory_read import call, receipts, response, run
 from test_predictive_tool_recovery import block_network  # noqa: F401
@@ -99,6 +100,39 @@ def test_only_current_sources_and_last_read_can_be_forwarded():
             view.render('send_reminder', '{{file:task:1:1}}{{file:%s:1:1}}' % ref)
 
 
+def test_saved_passages_keep_provenance_without_expired_addresses():
+    view = MaterialSelection('quotes')
+    shown = view.begin('task', render([paired()], {}))
+    assert '[r1s4] Tool output' in shown
+    saved = view.render('memory_add', '{{file:r1s4:1:1}}')
+    assert 'r1s4' not in saved
+    assert 'Tool output "1-2" (round 1, passage 4), lines 1-1' in saved
+    view.begin('task', '')
+    with pytest.raises(ValueError, match='memory_read'):
+        view.render('send_reminder', '{{file:knowledge.md:2:2}}')
+    view.read(saved)
+    assert view.render('send_reminder', '{{file:knowledge.md:2:2}}').endswith(saved)
+    with pytest.raises(ValueError, match='memory_read again'):
+        view.render('send_reminder', '{{file:knowledge.md:2:3}}')
+
+
+@pytest.mark.parametrize('mode', ['quotes', 'mixed', 'brief'])
+def test_expired_source_receipt_points_to_legal_retry(tmp_path, mode):
+    original = '{{file:task:1:1}}'
+    stale = '{{file:r1s4:1:1}}'
+    agent = make(done(), read(), think(), add(original + stale),
+                 think(ident='t2'), add(original, 'fixed'), done(),
+                 select_material=mode, memory=MarkdownBank(tmp_path))
+    agent.set_phase1_context(task='Original exact task', trajectory='')
+    agent.pin_assignment()
+    assert '[r1s4]' in run(agent, render([paired()], {})).user_prompt_phase1
+    result = run(agent, step=4)
+    message = receipts(agent.llm.calls[4])[-1]['error']
+    assert all(s in message for s in ('memory_add', 'r1s4', '[task]', 'this wake', 'think alone'))
+    assert 'knowledge.md' not in message and 'memory_read' not in message
+    assert result.termination == 'wake_no_tool' and len(agent.memory) == 1
+
+
 def test_partial_quote_retains_attribution_across_entries(tmp_path):
     bank = MarkdownBank(tmp_path)
     view = MaterialSelection('mixed')
@@ -146,9 +180,10 @@ def test_rethink_and_reread_do_not_reset_rejected_writes(tmp_path, mode):
     for i in range(3):
         replies.extend([read(f'r{i}'), think(ident=f't{i}'), remind(bad, f's{i}')])
     agent = make(*replies, done(), select_material=mode, memory=MarkdownBank(tmp_path))
-    with pytest.raises(PMAPhaseError) as caught:
-        run(agent)
-    assert caught.value.error_type == 'PMAToolRecoveryExhausted'
+    result = run(agent)
+    assert result.termination == 'wake_tool_recovery_exhausted'
+    assert '3 failed write attempts' in result.loop_rounds[-1]['stop_reason']
+    assert not result.should_inject and result.context_for_action is None
     assert len(agent.llm.calls) == 9 and not agent._recorded_reminders
 
 
@@ -163,13 +198,37 @@ def test_successful_write_resets_failed_attempts(tmp_path):
     assert len(agent.memory) == 2
 
 
-def test_selection_wake_is_bounded_even_with_only_successful_thinks(tmp_path):
-    replies = (think(ident=f't{i}') for i in range(MAX_SELECTION_ROUNDS))
-    agent = make(*replies, done(), select_material='quotes', memory=MarkdownBank(tmp_path))
-    with pytest.raises(PMAPhaseError) as caught:
-        run(agent)
-    assert caught.value.error_type == 'PMAWakeBudgetExhausted'
+def test_selection_wake_budget_drops_queue_and_allows_next_wake(tmp_path):
+    replies = (think(ident=f't{i}') for i in range(MAX_SELECTION_ROUNDS - 3))
+    agent = make(read(), think(), remind('{{file:task:1:1}}'), *replies, done(),
+                 select_material='quotes', memory=MarkdownBank(tmp_path))
+    result = run(agent)
+    assert result.termination == 'wake_budget_exhausted' and not result.should_inject
+    assert result.context_for_action is None and not agent._recorded_reminders
     assert len(agent.llm.calls) == MAX_SELECTION_ROUNDS
+    next_wake = run(agent, step=4)
+    assert next_wake.termination == 'wake_no_tool' and not next_wake.should_inject
+
+
+def test_selection_does_not_mask_invalid_history(tmp_path):
+    bank = MarkdownBank(tmp_path)
+    agent = make(read(), read(), select_material='quotes', memory=bank)
+    with pytest.raises(GAHistoryIntegrityError, match='invalid P1 tool-call history'):
+        run(agent)
+
+
+@pytest.mark.parametrize('error,expected', [
+    (KnowledgePublicationError, KnowledgePublicationError), (OSError, PMAPhaseError)])
+def test_failed_storage_is_not_a_rejected_reference(tmp_path, monkeypatch, error, expected):
+    def fail(content):
+        raise error('disk failure')
+
+    bank = MarkdownBank(tmp_path)
+    monkeypatch.setattr(bank, 'save_knowledge', fail)
+    agent = make(think(), add('{{file:task:1:1}}'), select_material='quotes', memory=bank)
+    with pytest.raises(expected):
+        run(agent)
+    assert len(agent.llm.calls) == 2 and not bank.knowledge
 
 
 @pytest.mark.parametrize('mode', ['quotes', 'mixed', 'brief'])

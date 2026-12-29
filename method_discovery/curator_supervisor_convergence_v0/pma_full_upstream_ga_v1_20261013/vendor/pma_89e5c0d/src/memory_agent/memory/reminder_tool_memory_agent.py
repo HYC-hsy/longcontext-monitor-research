@@ -222,12 +222,18 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         return super()._format_memory_bank(observation)
 
     def _write_content(self, name, args):
-        content = super()._write_content(name, args)
-        if self._selection is None:
-            return content
-        used = sum(len(op.content) + 2 for op in self._phase1_operations
-                   if op.success and op.action in ('add', 'send_reminder'))
-        return self._selection.render(name, content, used_chars=used)
+        try:
+            content = super()._write_content(name, args)
+            if self._selection is None:
+                return content
+            used = sum(len(op.content) + 2 for op in self._phase1_operations
+                       if op.success and op.action in ('add', 'send_reminder'))
+            return self._selection.render(name, content, used_chars=used)
+        except ValueError as exc:
+            if self._selection is None:
+                raise
+            raise ValueError(f'{name} was not executed. {exc} '
+                             'Call think alone before retrying, or finish this wake.') from exc
 
     def _build_phase1_prompt(self, observation, step_count):
         prompt = super()._build_phase1_prompt(observation, step_count)
@@ -289,18 +295,28 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             tail = wake_commission(self._commission, first)
             prompt = material + tail
             response = await self._call_llm_phase1(prompt)
-            return UnifiedMemoryAgentResult(
-                operations=list(self._phase1_operations),
-                should_inject=bool(self._recorded_reminders),
-                context_for_action='\n\n'.join(self._recorded_reminders) if self._recorded_reminders else None,
-                raw_response_phase1=getattr(response, 'content', None) or '',
-                user_prompt_phase1=prompt, loop_mode='reminder_tool',
-                loop_rounds=copy.deepcopy(self._unified_rounds), termination='wake_no_tool')
+            termination = 'wake_no_tool'
+        except (PMAToolRecoveryExhausted, PMAWakeBudgetExhausted) as exc:
+            if self._selection is None:
+                raise PMAPhaseError('unified', exc) from exc
+            # Saves are already committed. Only a completed wake can deliver its queue.
+            self._recorded_reminders.clear()
+            response = None
+            termination = ('wake_budget_exhausted' if isinstance(exc, PMAWakeBudgetExhausted)
+                           else 'wake_tool_recovery_exhausted')
+            self._unified_rounds[-1]['stop_reason'] = str(exc)
         except Exception as exc:
             raise PMAPhaseError('unified', exc) from exc
         finally:
             if tail:
                 self._retain_material(first, material)
+        return UnifiedMemoryAgentResult(
+            operations=list(self._phase1_operations),
+            should_inject=bool(self._recorded_reminders),
+            context_for_action='\n\n'.join(self._recorded_reminders) or None,
+            raw_response_phase1=getattr(response, 'content', None) or '',
+            user_prompt_phase1=prompt, loop_mode='reminder_tool',
+            loop_rounds=copy.deepcopy(self._unified_rounds), termination=termination)
 
     async def _call_llm_phase1(self, user_prompt):
         prior = self._p1_prior(user_prompt, new_wake=True)

@@ -57,9 +57,10 @@ class MaterialSelection:
                 'One or more {{file:source:first:last}} references in reading order. ' + self.policy(name))
         return tools
 
-    def _show(self, handle, label, text):
+    def _show(self, handle, label, text, *, origin=None):
         rows = list(_file_lines(text))
-        self.sources[handle] = (label, rows)
+        # A saved attribution must outlive the temporary address used to select it.
+        self.sources[handle] = (origin or f'{handle} {label}', rows)
         lines = '\n'.join(f'{n}: ' + row.rstrip('\r\n') for n, row in enumerate(rows, 1))
         return f'[{handle}] {label} (total_lines={len(rows)})\n{lines}'
 
@@ -75,20 +76,27 @@ class MaterialSelection:
 
     def _excerpt(self, name, match):
         handle, first, last = match.groups()
-        if handle == 'knowledge.md' and name != 'send_reminder':
-            raise ValueError('Save only the assignment or recent work. Use knowledge.md in reminders.')
+        if name == 'memory_add' and (handle == 'knowledge.md' or handle not in self.sources):
+            raise ValueError(f'Cannot save from {handle[:64]!r}. Omit that reference or choose '
+                             'from [task] or the numbered work shown in this wake.')
         if handle not in self.sources:
-            raise ValueError('Use a displayed source. Read knowledge.md in this wake before citing it.')
-        label, rows = self.sources[handle]
+            raise ValueError(f'{handle[:64]!r} is not available in this wake. Choose a current source '
+                             'or use knowledge.md line numbers from a memory_read in this wake.')
+        origin, rows = self.sources[handle]
         start, end = int(first), int(last)
+        if not rows:
+            raise ValueError(f'{handle} is empty. Choose another source.')
         if not 1 <= start <= end <= len(rows):
+            if handle == 'knowledge.md':
+                raise ValueError(f'Choose an inclusive range from 1 to {len(rows)} in the last '
+                                 'knowledge.md read. To use newer entries, call memory_read again.')
             raise ValueError(f'Choose an inclusive range in {handle} from 1 to {len(rows)}.')
         selected = rows[start - 1:end]
         excerpt = ''.join(selected[:-1]) + selected[-1].rstrip('\r\n')
         if not excerpt.strip():
             raise ValueError('Select a nonblank passage.')
         if handle != 'knowledge.md':
-            return _block(f'{handle} {label}, lines {start}-{end}', excerpt)
+            return _block(f'{origin}, lines {start}-{end}', excerpt)
 
         # Only the renderer writes headings. Restore attribution on a partial quote.
         if not any(row.startswith('> ') and row[2:].strip() for row in selected):
@@ -120,14 +128,13 @@ class MaterialSelection:
         limit = self.limits[name]
         if limit is not None and len(''.join(notes.split())) > limit:
             raise ValueError(f'{name} allows {limit} non-whitespace characters outside references. '
-                             'Shorten or omit the notes and retry after think.')
+                             'Shorten or omit the notes.')
         parts = []
         remaining = MAX_MATERIAL_CHARS - used_chars
         for part in self._parts(name, content, refs):
             remaining -= len(part) + (2 if parts else 0)
             if remaining < 0:
                 available = max(0, MAX_MATERIAL_CHARS - used_chars)
-                raise ValueError(f'{name} was not executed. {available} expanded characters remain '
-                                 'this wake. Select fewer lines after think or finish this wake.')
+                raise ValueError(f'{available} expanded characters remain this wake. Select fewer lines.')
             parts.append(part)
         return '\n\n'.join(parts)
