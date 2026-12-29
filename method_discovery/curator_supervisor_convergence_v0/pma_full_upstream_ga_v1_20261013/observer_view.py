@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from itertools import count
 import json
 from textwrap import indent
 
@@ -41,6 +42,14 @@ def _reference_result(block, results, turn):
         block['content'] = {'copy_of': f"R{turn} {original['tool_call_id']} output"}
 
 
+def _canonical_json(raw):
+    """Only unfold GA JSON we can reproduce exactly, including key uniqueness."""
+    value = json.loads(raw)
+    if raw not in (json.dumps(value, ensure_ascii=False), json.dumps(value)):
+        raise ValueError("non-canonical JSON")
+    return value
+
+
 def _matched_calls(payload):
     """Match what was requested with what GA selected, without modifying either."""
     originals = _unique((b for b in _blocks(payload) if b.get('type') == 'tool_use'), 'id')
@@ -54,11 +63,10 @@ def _matched_calls(payload):
         if not isinstance(raw, str):
             continue
         try:
-            args = json.loads(raw)
+            args = _canonical_json(raw)
         except (ValueError, RecursionError):
             continue
-        if (raw in (json.dumps(args, ensure_ascii=False), json.dumps(args))
-                and json.dumps(args, sort_keys=True) == json.dumps(block['input'], sort_keys=True)):
+        if json.dumps(args, sort_keys=True) == json.dumps(block['input'], sort_keys=True):
             yield call, block
 
 
@@ -122,6 +130,56 @@ def render(rounds, notes):
                 'source': _SOURCES[kind], 'payload': data}, ensure_ascii=False, sort_keys=True))
         last_turn, previous, prior_results = turn, frame, results
     return '\n'.join(lines)
+
+
+def show_sources(trajectory, show):
+    """Keep source-view metadata inline. Number the public bodies available for selection."""
+    output = []
+    ids = count(1)
+    for line in trajectory.split('\n'):
+        record = json.loads(line)
+        data, source = record['payload'], record['source']
+        bodies = []
+
+        def attach(parent, key, label):
+            value = parent.get(key)
+            if value is None or value == '':
+                return
+            text = value
+            if not isinstance(value, str):
+                text = json.dumps(value, ensure_ascii=False)
+                label += ' (JSON)'
+            handle = f"r{record['round']}s{next(ids)}"
+            bodies.append(show(handle, label, text))
+            parent[key] = {'source_handle': handle}
+
+        if source == _SOURCES['assistant']:
+            if isinstance(data.get('content'), str):
+                attach(data, 'content', 'Task statement')
+            for block in _blocks(data):
+                if block.get('type') == 'text':
+                    attach(block, 'text', 'Task statement')
+                elif block.get('type') == 'tool_use' and isinstance(block.get('input'), dict):
+                    name = json.dumps(block.get('name'), ensure_ascii=False)
+                    for key in block['input']:
+                        attach(block['input'], key, f'Task request {name} {json.dumps(key)}')
+        elif source == _SOURCES['tool_result']:
+            label = 'Tool output ' + json.dumps(record['event_id'])
+            try:
+                result = _canonical_json(data.get('content'))
+            except (TypeError, ValueError, RecursionError):
+                result = None
+            if isinstance(result, dict) and 'status' in result:
+                data['content'] = result
+                for key in result:
+                    attach(result, key, label + ' ' + json.dumps(key))
+            else:
+                attach(data, 'content', label)
+        elif source == _SOURCES['tool_status']:
+            attach(record, 'payload', 'Tool status ' + json.dumps(record['event_id']))
+        output.append(json.dumps(record, ensure_ascii=False) if bodies else line)
+        output.extend(bodies)
+    return '\n'.join(output)
 
 
 _ATTACHED = "A previous reminder was attached to the task agent's input for the work below."

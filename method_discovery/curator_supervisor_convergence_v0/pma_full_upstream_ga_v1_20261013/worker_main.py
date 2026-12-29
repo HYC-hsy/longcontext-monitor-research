@@ -432,15 +432,21 @@ async def serve(args: argparse.Namespace) -> None:
                     return LLMResponse(content='', tool_calls=[SimpleNamespace(
                         id=f'offline-think-{read_context_fake_calls}', function=SimpleNamespace(
                             name='think', arguments={'thought': 'Synthetic protocol fixture note.'}))])
+                reminder = saved = {'content': 'Synthetic public result remains available.'}
+                if agent._observation.get('select_material') and needs_output:
+                    n = next(i for i, line in enumerate(agent._task_description.splitlines(), 1) if line.strip())
+                    refs = [{'source_handle': 'task', 'start_line': n, 'end_line': n}]
+                    reminder = {'focus': 'What does the assignment say?', 'selections': refs}
+                    saved = {'title': 'Assignment', 'selections': refs}
                 if not any(op.action == 'send_reminder' and op.success for op in manager._phase1_operations):
                     return LLMResponse(content='The synthetic result is relevant.', tool_calls=[SimpleNamespace(
                         id=f'offline-remind-{read_context_fake_calls}', function=SimpleNamespace(
-                            name='send_reminder', arguments={'content': 'Synthetic public result remains available.'}))])
+                            name='send_reminder', arguments=reminder))])
                 if getattr(args, 'fake_memory_update', False) and not any(
                         op.action == 'add' and op.success for op in manager._phase1_operations):
                     return LLMResponse(content='Save synthetic information.', tool_calls=[SimpleNamespace(
                         id=f'offline-add-{read_context_fake_calls}', function=SimpleNamespace(
-                            name='memory_add', arguments={'content': 'Synthetic public result remains available.'}))])
+                            name='memory_add', arguments=saved))])
                 return LLMResponse(content='Information organization is complete.')
             if args.research_candidate in ('pma_predictive_f838_v1', 'pma_predictive_context_v1', 'pma_predictive_read_context_v1'):
                 if tools:

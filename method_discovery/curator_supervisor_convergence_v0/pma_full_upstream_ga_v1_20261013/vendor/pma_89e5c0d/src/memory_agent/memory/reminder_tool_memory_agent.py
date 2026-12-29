@@ -103,6 +103,16 @@ _NOTE_RULES = '\n\n'.join((_NOTE_BOUNDARY, _RECALL_STEP, _SAVE_STEP, _NOTE_EXAMP
 THINK_REMINDER_SYSTEM = _ORIGINAL_ROLE + '\n\n' + _NOTE_RULES
 INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
 
+_SELECTION_RULES = """The assignment in <task_description> and the work in <task_trajectory> belong to another agent. You choose which passages belong together. The tools copy the selected lines verbatim. Keep the context that distinguishes a proposal, an action and its observed result."""
+
+_SELECTION_TOOLS = """## Tool calls
+
+- Before each send_reminder, call memory_read. All reminders are delivered in order at the end of a normal wake.
+- Immediately before each memory_add or send_reminder, call think alone to plan your selection. After the receipt, make that single call if still useful.
+- In selections, use the source_handle shown inside each pair of brackets and the inclusive start_line and end_line. Choose numbered passages from the assignment or the latest work. For a reminder you may also select a whole memory by its ID from this wake's read.
+- Give saved material a short topic in title. For a reminder, use focus to ask the question that connects the passages. Leave the answer to the task agent. Only your heading and the selected records will be shared.
+- When done, end the wake with a short plain-text reply and no tool calls."""
+
 
 def wake_commission(mode, first):
     """Reuse the actual system steps. Never put the example or tool policy in the material."""
@@ -162,11 +172,19 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
                  max_wake_rounds=None, independent_role=False, brief=False,
-                 work_view=False, commission='none', **kwargs):
+                 work_view=False, commission='none', select_material=False, **kwargs):
         self._brief = brief
         self._work_view = work_view
         self._commission = commission
         self._note_system = INDEPENDENT_SYSTEM if independent_role else THINK_REMINDER_SYSTEM
+        self._selection = None
+        if select_material:
+            from material_selection import MaterialSelection
+            if not think_buffer or work_view:
+                raise ValueError('material selection requires buffered writes and the source view')
+            self._selection = MaterialSelection()
+            role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
+            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, _SELECTION_TOOLS))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -181,6 +199,22 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
     def reset_conversation_history(self):
         super().reset_conversation_history()
         self._recorded_reminders = []
+
+    def _phase1_material(self):
+        if self._selection is None:
+            return super()._phase1_material()
+        work = None if self._task_anchor is None else self._new_trajectory
+        return self._selection.begin(self._original_task, work)
+
+    def _format_memory_list(self, entries):
+        if self._selection is not None:
+            self._selection.notes = {e.id: e.content for e in entries}
+        return super()._format_memory_list(entries)
+
+    def _write_content(self, name, args):
+        if self._selection is None:
+            return super()._write_content(name, args)
+        return self._selection.render(name, args)
 
     def _build_phase1_prompt(self, observation, step_count):
         prompt = super()._build_phase1_prompt(observation, step_count)
@@ -213,6 +247,8 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def get_tools_schema(self):
         tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
+        if self._selection is not None:
+            tools = self._selection.tools(tools)
         return tools + [copy.deepcopy(THINK_TOOL)] if self._think_buffer else tools
 
     def _record_thought(self, args):
@@ -224,11 +260,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         return MemoryOperation(action='think', content=thought)
 
     def _record_reminder(self, args):
-        if set(args) != {'content'}:
-            raise ValueError('send_reminder accepts only content')
-        content = args['content']
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError('reminder content must be nonempty text')
+        content = self._write_content('send_reminder', args)
         self._recorded_reminders.append(content)
         return MemoryOperation(action='send_reminder', content=content)
 

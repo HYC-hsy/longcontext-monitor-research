@@ -17,6 +17,7 @@ from worker_main import serve
 @pytest.mark.parametrize('save,options', [
     (False, {}), (True, {}), (True, {'start': 'brief'}),
     (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
+    (True, {'source_view': True, 'independent_role': True, 'select_material': True}),
     (True, {'commission': 'full'}),
     (True, {'work_view': True, 'commission': 'short'}),
     (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
@@ -64,7 +65,9 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                 expected = i == 5 or (i == 1 and not pinned)
                 assert (delivery['status'] == 'reminder') == expected
                 if expected:
-                    assert delivery['reminder'].count('Synthetic public result remains available.') == 1
+                    body = ('[task Original assignment, lines 1-1]\nSynthetic original task'
+                            if options.get('select_material') else 'Synthetic public result remains available.')
+                    assert delivery['reminder'].count(body) == 1
                     assert delivery['delivery'] == 'returned_not_confirmed_in_ga_request'
                 step = await exchange('actor_step', actor_attempt=i, step_status='normal',
                     trajectory={'schema': 'public-task-trajectory-v1', 'round': i, 'events': [
@@ -120,3 +123,7 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
                for o in ops if o['action'] == 'send_reminder')
     visible = json.loads((responses/'knowledge'/'memory.json').read_text())
     assert len(visible['knowledge']) == (wakes if save else 0)
+    if options.get('select_material'):
+        assert '[r1s1] Task statement (total_lines=1)\n1: Synthetic result' in first_batch['prompt']
+        assert all(item['content'].endswith('lines 1-1]\nSynthetic original task')
+                   for item in visible['knowledge'])

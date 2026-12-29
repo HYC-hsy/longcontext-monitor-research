@@ -13,10 +13,13 @@ from test_predictive_tool_recovery import block_network  # noqa: F401
 from worker_main import install_http_wire_audit, install_transport_audit, PMAAuditIntegrityError
 
 
-@pytest.mark.parametrize('model', ['claude-opus-4-8', 'claude-opus-5-5'])
-def test_actual_sdk_keeps_native_parameters_on_initial_and_receipt_requests(tmp_path, monkeypatch, model):
+@pytest.mark.parametrize('model,select', [('claude-opus-4-8', False), ('claude-opus-5-5', False),
+                                          ('claude-opus-5-5', True)])
+def test_actual_sdk_keeps_native_parameters_on_initial_and_receipt_requests(tmp_path, monkeypatch, model, select):
     manager_profile = profile(temperature=1)
     manager_profile['model'] = model
+    if select:
+        manager_profile['observation'] = {'source_view': True, 'select_material': True}
     host = construct_upstream(tmp_path/'agent', research_candidate=READ_CONTEXT,
                               memory_profile=manager_profile)
     audit = tmp_path/'audit'
@@ -45,6 +48,8 @@ def test_actual_sdk_keeps_native_parameters_on_initial_and_receipt_requests(tmp_
     tools = [{'type': 'function', 'function': {'name': 'memory_read', 'description': 'Read.',
              'parameters': {'type': 'object', 'properties': {'bank_id': {'type': 'string'}}}}}]
     before = copy.deepcopy(history)
+    if select:
+        tools = host._memory_agent.get_tools_schema()
 
     async def exercise():
         for prompt, messages in [('Original material', []), (None, history)]:

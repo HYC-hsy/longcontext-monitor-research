@@ -22,6 +22,17 @@ class StrictArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+def line_spans(text: str) -> list[tuple[int, int, str]]:
+    """One-based displayed lines map to Python text offsets, not raw-byte offsets."""
+    rows = []
+    offset = 0
+    for part in text.splitlines(keepends=True):
+        visible = part.rstrip("\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+        rows.append((offset, offset + len(visible), visible))
+        offset += len(part)
+    return rows
+
+
 class SourceLines(StrictArgs):
     source_handle: str = Field(min_length=1, description="Exact handle of one visible source leaf; a JSON wrapper and decoded stdout use different handles.")
     start_line: int = Field(ge=1, description="Inclusive 1-based line in this handle's own total_lines, not a line number printed inside its text.")
@@ -75,9 +86,9 @@ MODELS = {
 }
 
 
-def tool_schema(name: str, description: str) -> dict:
+def tool_schema(name: str, description: str, *, model=None) -> dict:
     """Use the same Pydantic type for transmitted schema and local validation."""
-    schema = MODELS[name].model_json_schema()
+    schema = (model or MODELS[name]).model_json_schema()
     definitions = schema.pop("$defs", {})
 
     def inline(node):

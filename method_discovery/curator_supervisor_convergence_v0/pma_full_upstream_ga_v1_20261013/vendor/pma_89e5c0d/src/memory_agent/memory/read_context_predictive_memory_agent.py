@@ -200,9 +200,11 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
     def _build_phase1_prompt(self, observation, step_count):
         if self._original_task is None or self._new_trajectory is None:
             raise GAHistoryIntegrityError("P1 requires explicit host task and trajectory")
-        if self._task_anchor is None:
-            return "<task_description>\n" + self._original_task + "\n</task_description>"
-        return "<task_trajectory>\n" + self._new_trajectory + "\n</task_trajectory>"
+        tag = 'task_description' if self._task_anchor is None else 'task_trajectory'
+        return f"<{tag}>\n{self._phase1_material()}\n</{tag}>"
+
+    def _phase1_material(self):
+        return self._original_task if self._task_anchor is None else self._new_trajectory
 
     def _p1_prior(self, prompt, *, new_wake):
         first = self._task_anchor is None
@@ -316,6 +318,15 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                            "Continue." if operations else DECISION_RECOVERY_PROMPT)
             prior = self._p1_prior(user_prompt, new_wake=False)
 
+    def _write_content(self, name, args):
+        if set(args) != {"content"}:
+            raise ValueError(f"{name} accepts only content")
+        content = args["content"]
+        if not isinstance(content, str) or not content.strip():
+            label = "memory" if name == "memory_add" else "reminder"
+            raise ValueError(f"{label} content must be nonempty text")
+        return content
+
     def _record_p1_response(self, response, *, allowed_tools=None, exclusive_tools=None):
         native = getattr(response, "tool_calls", None) or []
         raw = getattr(response, "content", None) or ""
@@ -375,11 +386,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                         raise ValueError('memory_read requires exactly {"bank_id": "knowledge"}')
                     operation = MemoryOperation(action="read", content=self._format_memory_bank())
                 elif name == "memory_add":
-                    if set(args) != {"content"}:
-                        raise ValueError("memory_add accepts only content")
-                    content = args.get("content", "")
-                    if not isinstance(content, str) or not content.strip():
-                        raise ValueError("memory content must be nonempty text")
+                    content = self._write_content(name, args)
                     operation = MemoryOperation(action="add",
                         memory_id=self.memory.save_knowledge(content), content=content)
                 elif name == "send_reminder" and hasattr(self, "_record_reminder"):

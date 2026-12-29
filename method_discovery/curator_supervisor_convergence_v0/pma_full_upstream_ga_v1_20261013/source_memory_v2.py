@@ -5,7 +5,7 @@ import hashlib
 import json
 
 from source_memory import SourceMemory
-from source_protocol_v2 import SourceLines
+from source_protocol_v2 import SourceLines, line_spans
 
 
 class SourceSelectionError(ValueError):
@@ -24,16 +24,7 @@ class SourceSelectionError(ValueError):
 
 
 class SourceMemoryV2(SourceMemory):
-    @staticmethod
-    def _line_spans(text: str) -> list[tuple[int, int, str]]:
-        """One-based displayed lines map to Python text offsets, not raw-byte offsets."""
-        rows = []
-        offset = 0
-        for part in text.splitlines(keepends=True):
-            visible = part.rstrip("\r\n\v\f\x1c\x1d\x1e\x85\u2028\u2029")
-            rows.append((offset, offset + len(visible), visible))
-            offset += len(part)
-        return rows
+    _line_spans = staticmethod(line_spans)
 
     def register_leaf(self, event_id: str, role: str, text: str, order: int,
                       field_path: str, raw_sha256: str) -> str | None:
