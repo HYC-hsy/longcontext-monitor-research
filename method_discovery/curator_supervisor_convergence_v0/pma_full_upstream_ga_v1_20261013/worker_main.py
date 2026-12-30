@@ -420,9 +420,11 @@ async def serve(args: argparse.Namespace) -> None:
             if args.research_candidate == 'pma_predictive_read_context_v1':
                 manager = agent._memory_agent
                 if not any(op.action == 'read' and op.success for op in manager._phase1_operations):
+                    lookup = ({'source': 'knowledge.md'} if agent._observation.get('explore_records')
+                              else {'bank_id': 'knowledge'})
                     return LLMResponse(content='Read existing memory.', tool_calls=[SimpleNamespace(
                         id=f'offline-read-{read_context_fake_calls}', function=SimpleNamespace(
-                            name='memory_read', arguments={'bank_id': 'knowledge'}))])
+                            name='memory_read', arguments=lookup))])
                 needs_output = (not any(op.action == 'send_reminder' and op.success
                                         for op in manager._phase1_operations) or
                     (getattr(args, 'fake_memory_update', False) and not any(

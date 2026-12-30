@@ -65,15 +65,23 @@ Choose which details to put together. The only thing you may add is the connecti
 
 Give exact answers when the record has them. Distinguish what someone claimed from what was actually checked. Your own notes, reminders, and earlier summaries are not independent evidence."""
 
-_RECALL_STEP = """## 1. Recognize a disconnect between earlier and later steps
+_BANK_READ = 'Use memory_read with bank_id "knowledge" to review the whole bank.'
+_EXPLORE_READ = 'Use memory_read to look up relevant records. Choose what to look up from the work itself.'
+_ATTENTION = 'Look back over the newly observed work. What earlier information matters to a step the task agent has taken or is considering? Has it taken that information into account?'
+_COMPARISON = """Look back over the newly observed work. What earlier information matters now?
+Find an original record to check the judgment the task agent is acting on. Given its current understanding, does what actually happened earlier make sense?"""
 
-Use memory_read with bank_id "knowledge" to review the whole bank. If you have only the assignment, go straight to step 2.
+_RECALL_TEMPLATE = """## 1. Recognize a disconnect between earlier and later steps
 
-Look back over the newly observed work. What earlier information matters to a step the task agent has taken or is considering? Has it taken that information into account?
+%s If you have only the assignment, go straight to step 2.
+
+%s
 
 When the work calls for earlier information and the task agent overlooks it, there is a disconnect. An unfinished step alone is not a disconnect.
 
 Use send_reminder only when revisiting the disconnect would still help. Put the overlooked detail beside the relevant part of the work. If a conclusion depends on an assumption, show how far the evidence supports it. If no reminder is needed, do not call send_reminder."""
+
+_RECALL_STEP = _RECALL_TEMPLATE % (_BANK_READ, _ATTENTION)
 
 _SAVE_STEP = """## 2. Predict and save
 
@@ -116,7 +124,7 @@ _SELECTION_TOOLS = """## Tool calls
 - When done, end the wake with a short plain-text reply and no tool calls."""
 
 
-def wake_commission(mode, first):
+def wake_commission(mode, first, recall=_RECALL_STEP):
     """Reuse the actual system steps. Never put the example or tool policy in the material."""
     if mode == 'none':
         return ''
@@ -128,7 +136,7 @@ def wake_commission(mode, first):
                 'beside the relevant part of the work.\n\nThen predict which details the task '
                 'agent may need to revisit eight turns from now and save them.')
     elif mode == 'full':
-        body = _SAVE_STEP if first else _RECALL_STEP + '\n\n' + _SAVE_STEP
+        body = _SAVE_STEP if first else recall + '\n\n' + _SAVE_STEP
     else:
         raise ValueError('unknown wake commission')
     return '\n\n## Your task as the information manager\n\n' + body
@@ -177,22 +185,29 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
                  max_wake_rounds=None, independent_role=False, brief=False,
-                 work_view=False, commission='none', select_material=False, **kwargs):
+                 work_view=False, commission='none', select_material=False,
+                 seek_comparison=False, explore_records=False, **kwargs):
         self._brief = brief
         self._work_view = work_view
         self._commission = commission
         self._note_system = INDEPENDENT_SYSTEM if independent_role else THINK_REMINDER_SYSTEM
         self._selection = None
+        self._recall_step = _RECALL_STEP
+        if (seek_comparison or explore_records) and not select_material:
+            raise ValueError('record reading options require select_material')
         if select_material:
             from material_selection import MaterialSelection
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
-            self._selection = MaterialSelection(select_material)
+            self._selection = MaterialSelection(select_material, explore_records=explore_records)
             if max_wake_rounds is None:
                 max_wake_rounds = MAX_SELECTION_ROUNDS
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
             tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
-            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
+            self._recall_step = _RECALL_TEMPLATE % (
+                _EXPLORE_READ if explore_records else _BANK_READ,
+                _COMPARISON if seek_comparison else _ATTENTION)
+            self._note_system = '\n\n'.join((role, _SELECTION_RULES, self._recall_step, _SAVE_STEP, tools))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -220,6 +235,11 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         if self._selection is not None:
             return self._selection.read(self.memory.read())
         return super()._format_memory_bank(observation)
+
+    def _read_content(self, args):
+        if self._selection and self._selection.explore_records:
+            return self._selection.explore(self.memory.read(), args)
+        return super()._read_content(args)
 
     def _write_content(self, name, args):
         try:
@@ -292,7 +312,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         try:
             first = self._task_anchor is None
             material = self._build_phase1_prompt(observation, step_count)
-            tail = wake_commission(self._commission, first)
+            tail = wake_commission(self._commission, first, self._recall_step)
             prompt = material + tail
             response = await self._call_llm_phase1(prompt)
             termination = 'wake_no_tool'

@@ -276,3 +276,86 @@ def test_document_and_task_file_reader_share_line_numbers(tmp_path):
     assert shown.split('\n')[1:] == [f'{i}: {row}' for i, row in enumerate(rows, 1)]
     assert view.render('send_reminder', '{{file:knowledge.md:8:8}}').endswith(
         '### task Original assignment, lines 4-4\n> fourth')
+
+
+@pytest.mark.parametrize('key', ['seek_comparison', 'explore_records'])
+def test_record_reading_options_require_explicit_selection(key):
+    for options in ({key: True}, {key: 1, 'source_view': True, 'select_material': 'brief'}):
+        with pytest.raises(ValueError):
+            observation_settings({'observation': options}, READ_CONTEXT)
+
+
+def test_search_returns_scoped_context_and_original_line_numbers():
+    view = MaterialSelection('brief', explore_records=True)
+    work = paired()
+    work['events'][1]['payload']['content'][0]['text'] = 'new a.b'
+    view.begin('aXb\r\nnext\rA.B', render([work], {}))
+    bank = '### Old output\n> 1\n> 2\n> 3\n> 4\n> 5\n> 6\n> 7\n> a.b\n> 9\n> 10\n> 11\n> 12\n\n'
+    result = view.explore(bank, {'keyword': 'a.b'})
+    assert '3: A.B' in result and '[r1s1]' in result and '1: new a.b' in result
+    assert '### Old output' in result and '6: > 5' in result and '12: > 11' in result
+    assert '5: > 4' not in result and '13: > 12' not in result
+    assert 'same receipt' not in result
+    assert view.render('send_reminder', '{{file:knowledge.md:9:9}}').endswith('### Old output\n> a.b')
+    with pytest.raises(ValueError, match='start=4'):
+        view.render('send_reminder', '{{file:knowledge.md:4:6}}')
+    segment = view.explore(bank, {'source': 'knowledge.md', 'start': 4, 'count': 2})
+    assert '4: > 3' in segment and 'Continue at start=6' in segment
+    assert view.render('send_reminder', '{{file:knowledge.md:4:6}}').endswith('> 3\n> 4\n> 5')
+    assert 'No literal match' in view.explore(bank, {'keyword': 'a.*b'})
+    assert 'No literal match' in view.explore(bank, {'keyword': '--help'})
+    view.begin('next wake', None)
+    view.explore(bank, {'source': 'task'})
+    with pytest.raises(ValueError, match='start=9'):
+        view.render('send_reminder', '{{file:knowledge.md:9:9}}')
+    with pytest.raises(ValueError, match='numbered source'):
+        view.explore(bank, {'source': 'r1s1'})
+
+
+@pytest.mark.parametrize('params', [
+    {}, {'source': '../private'}, {'source': '/tmp/test'}, {'source': 'task', 'start': False},
+    {'source': 'task', 'start': 2}, {'source': 'task', 'count': 0}, {'keyword': ' '},
+    {'keyword': 'a\nb'}, {'keyword': 'x', 'source': 'task'}, {'keyword': ['x']},
+])
+def test_invalid_reads_never_grant_access(params):
+    view = MaterialSelection('brief', explore_records=True)
+    view.begin('abc', None)
+    with pytest.raises(ValueError):
+        view.explore('### old\n> unseen', params)
+    with pytest.raises(ValueError):
+        view.render('send_reminder', '{{file:knowledge.md:2:2}}')
+
+
+def test_exploration_recovery_and_writes_share_original_loop(tmp_path):
+    agent = make(write('memory_read', 'r1', keyword='absent'),
+                 think(ident='t1'), add('{{file:task:1:1}}'),
+                 write('memory_read', 'r2', keyword='示例'),
+                 write('memory_read', 'bad', source='task', start=4),
+                 write('memory_read', 'r3', source='task', start=2, count=1),
+                 think(ident='t2'), remind('{{file:knowledge.md:2:2}} {{file:task:2:2}}'), done(),
+                 select_material='brief', receipt_only_continuation=True, independent_role=True,
+                 explore_records=True, seek_comparison=True, memory=MarkdownBank(tmp_path))
+    result = run(agent, task='示例\nupdated')
+    calls = agent.llm.calls
+    assert 'No literal match' in receipts(calls[1])[-1]['content']
+    assert '2: > 示例' in receipts(calls[4])[-1]['content']
+    assert calls[5]['prompt'].startswith('Review the tool receipts')
+    assert not receipts(calls[5])[-1]['success']
+    assert '2: updated' in receipts(calls[6])[-1]['content']
+    assert result.context_for_action.endswith('> updated') and '> 示例' in result.context_for_action
+    assert len(agent.memory.knowledge) == 1
+    assert all('Find an original record' in item['system'] for item in calls)
+
+
+def test_overbroad_search_never_exposes_omitted_lines():
+    view = MaterialSelection('brief', explore_records=True)
+    view.begin('task', None)
+    bank = '### record\n> hit\n' * 3000
+    with pytest.raises(ValueError, match='Narrow'):
+        view.explore(bank, {'keyword': 'hit'})
+    with pytest.raises(ValueError, match='start=2'):
+        view.render('send_reminder', '{{file:knowledge.md:2:2}}')
+    assert view.explore(bank, {'source': 'knowledge.md'}) == view.read(bank)
+    assert view.render('send_reminder', '{{file:knowledge.md:2:2}}').endswith('> hit')
+    with pytest.raises(ValueError, match='Cannot save'):
+        view.render('memory_add', '{{file:knowledge.md:2:2}}')

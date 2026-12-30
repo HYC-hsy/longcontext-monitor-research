@@ -94,6 +94,8 @@ def run_worker(tmp_path, monkeypatch, save, options, expected_deliveries):
     (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
     *((True, {'source_view': True, 'independent_role': True, 'select_material': mode})
       for mode in ('quotes', 'mixed', 'brief')),
+    (True, {'source_view': True, 'independent_role': True, 'select_material': 'brief',
+            'seek_comparison': True, 'explore_records': True}),
     (True, {'commission': 'full'}),
     (True, {'work_view': True, 'commission': 'short'}),
     (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
@@ -138,6 +140,8 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     assert all(o['status'] == 'recorded' and o['delivered'] is False
                for o in ops if o['action'] == 'send_reminder')
     if document:
+        assert ('Find an original record' in first_batch['system']) == bool(options.get('seek_comparison'))
+        assert ('Choose what to look up' in first_batch['system']) == bool(options.get('explore_records'))
         assert '[r1s1] Task statement (total_lines=1)\n1: Synthetic result' in first_batch['prompt']
         path = responses/'knowledge'/'knowledge.md'
         assert path.read_bytes() == (cycle_path.parent/'knowledge.md').read_bytes()

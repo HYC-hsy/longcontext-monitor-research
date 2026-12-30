@@ -1,7 +1,10 @@
-"""Resolve a manager's selections against this wake's public work and last bank read."""
+"""Resolve selections against the public work and bank passages read in this wake."""
 from __future__ import annotations
 
+import json
 import re
+import subprocess
+from copy import deepcopy
 from dataclasses import replace
 from io import StringIO
 
@@ -11,6 +14,51 @@ from pma_model_profile import MATERIAL_LIMITS
 # GenericAgent's file range syntax, scoped to visible sources, never host paths.
 _REF = re.compile(r'\{\{file:([^{}:\s]+):([0-9]+):([0-9]+)\}\}')
 MAX_MATERIAL_CHARS = 30_000  # Combined expanded saves and reminders per wake.
+
+_READ = {
+    'description': ('Use keyword alone to search the assignment, recent work and knowledge.md. '
+                    'Matches include nearby lines. Or use source with optional start and count. '
+                    'Use source="knowledge.md" for the whole bank. Only quote bank lines read this wake.'),
+    'parameters': {
+        'type': 'object', 'additionalProperties': False,
+        'properties': {
+            'keyword': {'type': 'string', 'description': 'Case-insensitive text to find across sources.'},
+            'source': {'type': 'string', 'description': 'Read knowledge.md, task or a current source like r4s2.'},
+            'start': {'type': 'integer', 'minimum': 1, 'description': 'First line of a source, starting at 1.'},
+            'count': {'type': 'integer', 'minimum': 1, 'description': 'Number of lines (default 200 for ranges).'},
+        },
+    },
+}
+
+
+def _search(sources, keyword):
+    """Use Pi's ripgrep literal/context search on numbered, in-memory sources only."""
+    if (not isinstance(keyword, str) or not keyword.strip() or len(keyword) > 512
+            or any(c in keyword for c in '\r\n\0')):
+        raise ValueError('Choose a nonblank, single-line keyword of at most 512 characters.')
+    context = 3
+    lines, addresses = [], []
+    for handle, (_, rows) in sources.items():
+        for n, row in enumerate(rows, 1):
+            lines.append(row.rstrip('\r\n'))
+            addresses.append((handle, n))
+        # A context window must not spill into the next source.
+        lines.extend([''] * context)
+        addresses.extend([None] * context)
+    result = subprocess.run(
+        ['rg', '--no-config', '--json', '--text', '--ignore-case', '--fixed-strings',
+         '--context', str(context), '--', keyword, '-'],
+        input='\n'.join(lines).encode(), capture_output=True, timeout=10)
+    if result.returncode not in (0, 1):
+        raise RuntimeError('ripgrep could not search the visible records')
+    hits = {}
+    for item in map(json.loads, result.stdout.splitlines()):
+        if item['type'] in ('match', 'context'):
+            address = addresses[item['data']['line_number'] - 1]
+            if address:
+                handle, n = address
+                hits.setdefault(handle, []).append(n)
+    return hits
 
 
 def _file_lines(text):
@@ -30,9 +78,11 @@ def legacy_notes(entries):
 
 
 class MaterialSelection:
-    def __init__(self, mode):
+    def __init__(self, mode, *, explore_records=False):
         self.limits = MATERIAL_LIMITS[mode]
         self.sources = {}
+        self.explore_records = explore_records
+        self._seen_bank_lines = set()
 
     def policy(self, name):
         limit = self.limits[name]
@@ -47,7 +97,10 @@ class MaterialSelection:
             fn = tool['function']
             name = fn['name']
             if name == 'memory_read':
-                fn['description'] = 'Read knowledge.md with line numbers. Use bank_id "knowledge".'
+                if self.explore_records:
+                    fn.update(deepcopy(_READ))
+                else:
+                    fn['description'] = 'Read knowledge.md with line numbers. Use bank_id "knowledge".'
             if name not in self.limits:
                 continue
             fn['description'] = ('Append material from task or recent work to knowledge.md.'
@@ -66,13 +119,69 @@ class MaterialSelection:
 
     def begin(self, task, trajectory):
         self.sources.clear()
+        self._seen_bank_lines.clear()
         assignment = self._show('task', 'Original assignment', task)
         if trajectory is None:
             return assignment
         return show_sources(trajectory, self._show) if trajectory else ''
 
     def read(self, document):
-        return self._show('knowledge.md', 'Earlier notes', document)
+        result = self._show('knowledge.md', 'Earlier notes', document)
+        if self.explore_records:
+            self._seen_bank_lines.update(range(1, len(self.sources['knowledge.md'][1]) + 1))
+        return result
+
+    def explore(self, document, args):
+        if args == {'source': 'knowledge.md'}:
+            return self.read(document)
+        self.sources['knowledge.md'] = ('knowledge.md Earlier notes', list(_file_lines(document)))
+        if set(args) == {'keyword'}:
+            selected = _search(self.sources, args['keyword'])
+            if not selected:
+                return 'No literal match. Try another keyword or read a numbered source.'
+        elif 'source' in args and args.keys() <= {'source', 'start', 'count'}:
+            handle = args['source']
+            if not isinstance(handle, str) or handle not in self.sources:
+                raise ValueError('Choose knowledge.md, task or a numbered source from this wake.')
+            rows = self.sources[handle][1]
+            start, count = args.get('start', 1), args.get('count', 200)
+            if any(type(x) is not int or x < 1 for x in (start, count)):
+                raise ValueError('Use positive integers for start and count.')
+            if not rows:
+                return f'[{handle}] (total_lines=0)'
+            if start > len(rows):
+                raise ValueError(f'{handle} has {len(rows)} lines. Use a valid start and a positive count.')
+            selected = {handle: range(start, min(start + count, len(rows) + 1))}
+        else:
+            raise ValueError('Use keyword alone, or source with optional start and count.')
+
+        result = []
+        for handle, numbers in selected.items():
+            origin, rows = self.sources[handle]
+            result.append(f'[{handle}] {origin.removeprefix(handle + " ")} (total_lines={len(rows)})')
+            previous = 0
+            for n in numbers:
+                if n != previous + 1:
+                    if previous:
+                        result.append('...')
+                    if handle == 'knowledge.md' and rows[n - 1].startswith('> '):
+                        result.append(self._heading(rows, n).rstrip())
+                result.append(f'{n}: ' + rows[n - 1].rstrip('\r\n'))
+                previous = n
+            if 'source' in args and previous < len(rows):
+                result.append(f'Continue at start={previous + 1}.')
+        text = '\n'.join(result)
+        if len(text) > MAX_MATERIAL_CHARS:
+            raise ValueError('Too much text. Narrow the keyword or read a smaller range.')
+        self._seen_bank_lines.update(selected.get('knowledge.md', ()))
+        return text
+
+    @staticmethod
+    def _heading(rows, start):
+        for i in range(start - 2, -1, -1):
+            if rows[i].startswith('### '):
+                return rows[i]
+        raise ValueError('Missing source heading in knowledge.md.')
 
     def _excerpt(self, name, match):
         handle, first, last = match.groups()
@@ -91,6 +200,9 @@ class MaterialSelection:
                 raise ValueError(f'Choose an inclusive range from 1 to {len(rows)} in the last '
                                  'knowledge.md read. To use newer entries, call memory_read again.')
             raise ValueError(f'Choose an inclusive range in {handle} from 1 to {len(rows)}.')
+        if handle == 'knowledge.md' and self.explore_records:
+            if not self._seen_bank_lines.issuperset(range(start, end + 1)):
+                raise ValueError(f'Read source="knowledge.md" with start={start}, count={end - start + 1} before quoting these lines.')
         selected = rows[start - 1:end]
         excerpt = ''.join(selected[:-1]) + selected[-1].rstrip('\r\n')
         if not excerpt.strip():
@@ -102,12 +214,7 @@ class MaterialSelection:
         if not any(row.startswith('> ') and row[2:].strip() for row in selected):
             raise ValueError('Include the body of a saved passage, not only its heading.')
         if excerpt.startswith('> '):
-            for i in range(start - 2, -1, -1):
-                if rows[i].startswith('### '):
-                    excerpt = rows[i] + excerpt
-                    break
-            else:
-                raise ValueError('Missing source heading in knowledge.md.')
+            excerpt = self._heading(rows, start) + excerpt
         return f'[knowledge.md, lines {start}-{end}]\n{excerpt}'
 
     def _parts(self, name, content, refs):
