@@ -179,6 +179,7 @@ def test_source_identity_and_adapter_forwarding(prepared_fixture):
         assert path in sources
         assert (ROOT / path).is_file()
     for path in (DRIVER.replace('.', '/') + '/manager_llm.py',
+                 DRIVER.replace('.', '/') + '/material_workflow.py',
                  DRIVER.replace('.', '/') + '/worker_environment.py',
                  'requirements/pma-worker-constraints.txt'):
         assert path in sources

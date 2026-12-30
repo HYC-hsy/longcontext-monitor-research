@@ -1,5 +1,6 @@
 """Native reminder tool, shared history/receipts, ordinary no-tool completion."""
 import copy
+import json
 
 from .read_context_predictive_memory_agent import (
     ReadContextPredictiveMemoryAgent, UnifiedMemoryAgentResult, MemoryOperation,
@@ -116,6 +117,18 @@ _SELECTION_TOOLS = """## Tool calls
 - When done, end the wake with a short plain-text reply and no tool calls."""
 
 
+_LOOKUP = """Use memory_read with bank_id "knowledge" and find to locate literal text in the bank and earlier public work. To revisit a hit such as r8s4, read bank_id "r8" for that round's passages. You may use reopened passages like recent work. Keep their original dates and limits in mind."""
+
+_SELECT_AND_FINISH = """Look back over the new work and read the knowledge bank with memory_read. If you have only the assignment, consider saving it without reminding.
+
+Which passages would the task agent need to see together? Use select to bring them into view, as often as useful. Compare what you find before deciding where it belongs.
+
+- For the task agent now, recognize a disconnect when it overlooks earlier information that matters to a step it has taken or is considering. Only remind if revisiting it would still help. Put the overlooked detail beside the work that calls for it.
+- You must also predict what the task agent may need to look up another eight turns from now. Save the details it would otherwise have to rediscover or guess, with the context needed even if today's explanation changes.
+
+Call finish alone to end the wake. Group numbers from this wake's select receipts in reading order. A passage can serve either purpose, both, or neither. Never save knowledge.md back into itself. Use [] for either empty list. Only reminders may include a short note. %s"""
+
+
 def wake_commission(mode, first):
     """Reuse the actual system steps. Never put the example or tool policy in the material."""
     if mode == 'none':
@@ -177,22 +190,37 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
                  max_wake_rounds=None, independent_role=False, brief=False,
-                 work_view=False, commission='none', select_material=False, **kwargs):
+                 work_view=False, commission='none', select_material=False,
+                 defer_commit=False, history_lookup=False, **kwargs):
         self._brief = brief
         self._work_view = work_view
         self._commission = commission
         self._note_system = INDEPENDENT_SYSTEM if independent_role else THINK_REMINDER_SYSTEM
         self._selection = None
+        self._defer_commit = defer_commit
+        if (defer_commit or history_lookup) and (select_material != 'brief' or commission != 'none'):
+            raise ValueError('defer_commit and history_lookup require brief selection without a commission')
         if select_material:
-            from material_selection import MaterialSelection
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
-            self._selection = MaterialSelection(select_material)
+            if defer_commit:
+                from material_workflow import DeferredSelection
+                self._selection = DeferredSelection(select_material, history_lookup=history_lookup)
+            else:
+                from material_selection import MaterialSelection
+                self._selection = MaterialSelection(select_material, history_lookup=history_lookup)
             if max_wake_rounds is None:
                 max_wake_rounds = MAX_SELECTION_ROUNDS
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
-            tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
-            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
+            note_policy = self._selection.policy('send_reminder')
+            if defer_commit:
+                steps = [_SELECT_AND_FINISH % note_policy]
+            else:
+                tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), note_policy)
+                steps = [_RECALL_STEP, _SAVE_STEP, tools]
+            if history_lookup:
+                steps.append(_LOOKUP)
+            self._note_system = '\n\n'.join((role, _SELECTION_RULES, *steps))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -205,10 +233,14 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         super().__init__(*args, **kwargs)
         if self._selection and not hasattr(self.memory, 'read'):
             raise ValueError('material selection requires a MarkdownBank')
+        if defer_commit and not hasattr(self.memory, 'save_many'):
+            raise ValueError('defer_commit requires atomic batch saves')
 
     def reset_conversation_history(self):
         super().reset_conversation_history()
         self._recorded_reminders = []
+        if self._selection:
+            self._selection.reset()
 
     def _phase1_material(self):
         if self._selection is None:
@@ -220,6 +252,22 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         if self._selection is not None:
             return self._selection.read(self.memory.read())
         return super()._format_memory_bank(observation)
+
+    def _read_bank(self, args):
+        if self._selection and self._selection.history_lookup and args != {'bank_id': 'knowledge'}:
+            return self._selection.lookup(args, self.memory)
+        return super()._read_bank(args)
+
+    def _stage_material(self, name, args):
+        if name == 'select':
+            return MemoryOperation(action=name, content=self._selection.select(args))
+        if name != 'finish':
+            raise ValueError('Use memory_read, select or finish.')
+        saves, reminders = self._selection.finish(args)
+        ids = self.memory.save_many(saves)
+        self._recorded_reminders.extend(reminders)
+        return MemoryOperation(action=name, content=json.dumps(
+            {'saved': ids, 'recorded': reminders, 'delivered': False}, ensure_ascii=False))
 
     def _write_content(self, name, args):
         try:
@@ -268,6 +316,8 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
         if self._selection is not None:
             tools = self._selection.tools(tools)
+            if self._defer_commit:
+                return tools
         return tools + [copy.deepcopy(THINK_TOOL)] if self._think_buffer else tools
 
     def _record_thought(self, args):
@@ -295,11 +345,11 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             tail = wake_commission(self._commission, first)
             prompt = material + tail
             response = await self._call_llm_phase1(prompt)
-            termination = 'wake_no_tool'
+            termination = 'wake_committed' if self._defer_commit else 'wake_no_tool'
         except (PMAToolRecoveryExhausted, PMAWakeBudgetExhausted) as exc:
             if self._selection is None:
                 raise PMAPhaseError('unified', exc) from exc
-            # Saves are already committed. Only a completed wake can deliver its queue.
+            # Direct saves persist. Unfinished selections and queued reminders do not publish.
             self._recorded_reminders.clear()
             response = None
             termination = ('wake_budget_exhausted' if isinstance(exc, PMAWakeBudgetExhausted)
@@ -329,7 +379,9 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 raise PMAWakeBudgetExhausted(
                     f'think-buffer wake exceeded {self._max_wake_rounds} model calls')
             allowed = None
-            if self._think_buffer and not thought_ready:
+            if self._defer_commit:
+                allowed = {'memory_read', 'select', 'finish'}
+            elif self._think_buffer and not thought_ready:
                 allowed = {'memory_read', 'think'}
             system = self._note_system if self._think_buffer else REMINDER_TOOL_SYSTEM
             if self._p1_public_text_missing:
@@ -339,10 +391,11 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 tools = [tool for tool in tools if tool['function']['name'] in allowed]
             response = await self.llm.call(prompt=user_prompt, system=system,
                 tools=tools, message_history=prior)
+            exclusive = {'finish'} if self._defer_commit else {'think', 'send_reminder', 'memory_add'}
             operations, _ = self._record_p1_response(response, allowed_tools=allowed,
-                exclusive_tools={'think', 'send_reminder', 'memory_add'} if self._think_buffer else None)
+                exclusive_tools=exclusive if self._think_buffer else None)
             self._phase1_operations.extend(operations)
-            if operations:
+            if operations and not self._defer_commit:
                 # A fresh, successful standalone think authorizes one subsequent write.
                 # Reads bring new material; writes and errors require consideration again.
                 thought_ready = (len(operations) == 1 and operations[0].success
@@ -353,14 +406,18 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             elif has_public_text(raw):
                 self._p1_public_text_missing = False
             failed = any(not operation.success for operation in operations)
-            completed = is_wake_completion(response)
+            completed = (any(op.action == 'finish' and op.success for op in operations)
+                         if self._defer_commit else is_wake_completion(response))
             self._unified_rounds.append({
                 'round': len(self._unified_rounds) + 1, 'stage': 'manage',
                 'prompt': user_prompt, 'content': raw,
                 'operation_count': len(operations), 'tool_error': failed,
                 'reminders_recorded': len(self._recorded_reminders),
                 'wake_completed': completed})
-            if self._think_buffer:
+            if self._defer_commit:
+                self._unified_rounds[-1].update(
+                    selected=len(self._selection.picks), max_wake_rounds=self._max_wake_rounds)
+            elif self._think_buffer:
                 self._unified_rounds[-1].update(
                     think_buffer=True, thought_ready=thought_ready,
                     max_wake_rounds=self._max_wake_rounds)
@@ -371,17 +428,22 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             if error_rounds >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:
                 raise PMAToolRecoveryExhausted(f'{error_rounds} consecutive tool-error rounds')
             # The mandatory think between write attempts is not a successful retry.
-            if self._think_buffer and any(op.action in ('memory_add', 'add', 'send_reminder')
+            if self._think_buffer and any(op.action in ('memory_add', 'add', 'send_reminder', 'finish')
                                           for op in operations):
                 failed_writes = failed_writes + 1 if failed else 0
                 if failed_writes >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:
                     raise PMAToolRecoveryExhausted(f'{failed_writes} failed write attempts without progress')
             if empty_rounds >= MAX_CONSECUTIVE_DECISION_ERROR_ROUNDS:
+                if self._defer_commit:
+                    raise PMAToolRecoveryExhausted('wake ended without finish')
                 raise PMADecisionRecoveryExhausted(f'{empty_rounds} invalid no-tool responses')
-            user_prompt = (
-                'Review the tool receipts and correct failed calls if needed. Do not repeat successful calls.'
-                if failed else
-                (None if self._receipt_only_continuation else
-                 THINK_WAKE_CONTINUATION if self._think_buffer else 'Continue.') if operations else
-                'No valid completion was received. Continue if needed, or finish with ordinary text without tool calls.')
+            if failed:
+                user_prompt = 'Review the tool receipts and correct failed calls if needed. Do not repeat successful calls.'
+            elif operations:
+                user_prompt = None if self._receipt_only_continuation else (
+                    THINK_WAKE_CONTINUATION if self._think_buffer else 'Continue.')
+            elif self._defer_commit:
+                user_prompt = 'Call finish alone with save and remind arrays. No selection has been committed.'
+            else:
+                user_prompt = 'No valid completion was received. Continue if needed, or finish with ordinary text without tool calls.'
             prior = self._p1_prior(user_prompt, new_wake=False)

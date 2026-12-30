@@ -54,17 +54,20 @@ def observation_settings(profile, candidate):
     options = profile['observation']
     if (candidate != READ_CONTEXT or not isinstance(options, dict)
             or options.keys() - {'start', 'source_view', 'independent_role', 'work_view', 'commission',
-                                 'select_material'}
+                                 'select_material', 'defer_commit', 'history_lookup'}
             or options.get('start', 'original') not in ('original', 'brief', 'pinned')
             or options.get('commission', 'none') not in ('none', 'short', 'full')
             or (options.get('source_view') and options.get('work_view'))
             or any(type(options.get(k, False)) is not bool
-                   for k in ('source_view', 'work_view', 'independent_role'))):
+                   for k in ('source_view', 'work_view', 'independent_role', 'defer_commit', 'history_lookup'))):
         raise ValueError('invalid observation settings for predictive read context')
     mode = options.get('select_material', False)
     if mode is not False and (not isinstance(mode, str) or mode not in MATERIAL_LIMITS
                               or not options.get('source_view')):
         raise ValueError('observation.select_material requires source_view and quotes, mixed or brief')
+    if options.get('defer_commit') or options.get('history_lookup'):
+        if mode != 'brief' or options.get('commission', 'none') != 'none':
+            raise ValueError('defer_commit and history_lookup require brief selection without a commission')
     return dict(options)
 
 
@@ -74,6 +77,8 @@ def observer_kwargs(options):
                 independent_role=options.get('independent_role', False),
                 work_view=options.get('work_view', False),
                 select_material=options.get('select_material', False),
+                defer_commit=options.get('defer_commit', False),
+                history_lookup=options.get('history_lookup', False),
                 commission=options.get('commission', 'none'))
 
 

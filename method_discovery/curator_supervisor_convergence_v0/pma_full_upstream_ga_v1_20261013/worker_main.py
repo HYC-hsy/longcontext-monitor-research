@@ -428,6 +428,18 @@ async def serve(args: argparse.Namespace) -> None:
                     (getattr(args, 'fake_memory_update', False) and not any(
                         op.action == 'add' and op.success for op in manager._phase1_operations)))
                 last = manager._phase1_operations[-1]
+                if agent._observation.get('defer_commit'):
+                    if last.action == 'read':
+                        name = 'select'
+                        n = next(i for i, line in enumerate(agent._task_description.splitlines(), 1) if line.strip())
+                        inputs = {'content': '{{file:task:%d:%d}}' % (n, n)}
+                    else:
+                        name = 'finish'
+                        inputs = {'save': [[1]] if args.fake_memory_update else [],
+                                  'remind': [] if manager._selection.first else [[1]]}
+                    return LLMResponse(content='', tool_calls=[SimpleNamespace(
+                        id=f'offline-{name}-{read_context_fake_calls}',
+                        function=SimpleNamespace(name=name, arguments=inputs))])
                 if (needs_output and manager._think_buffer and
                         not (last.action == 'think' and last.success)):
                     return LLMResponse(content='', tool_calls=[SimpleNamespace(

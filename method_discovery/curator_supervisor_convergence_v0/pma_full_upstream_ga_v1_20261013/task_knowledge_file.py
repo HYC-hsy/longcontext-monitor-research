@@ -79,13 +79,22 @@ class MarkdownBank(_KnowledgeFile):
             raise KnowledgePublicationError('cannot read knowledge.md') from exc
 
     def save_knowledge(self, content):
+        return self.save_many([content])[0]
+
+    def save_many(self, contents):
+        """Keep individual entry IDs while publishing a whole wake in one replacement."""
+        contents = tuple(contents)
+        pending = {}
         number = len(self._writes) + 1
-        while str(number) in self._writes:
+        for content in contents:
+            while str(number) in self._writes:
+                number += 1
+            pending[str(number)] = (len(content), datetime.now().isoformat())
             number += 1
-        ident = str(number)
-        self._replace((content + '\n\n').encode('utf-8'), append=True)
-        self._writes[ident] = (len(content), datetime.now().isoformat())
-        return ident
+        if pending:
+            self._replace(''.join(s + '\n\n' for s in contents).encode('utf-8'), append=True)
+            self._writes.update(pending)
+        return list(pending)
 
     def __len__(self):
         return len(self._writes) + len(self.procedural)

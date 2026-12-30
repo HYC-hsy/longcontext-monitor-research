@@ -1,9 +1,10 @@
-"""Resolve a manager's selections against this wake's public work and last bank read."""
+"""Resolve references against visible public work, opened earlier rounds and the bank."""
 from __future__ import annotations
 
 import re
 from dataclasses import replace
 from io import StringIO
+from itertools import chain, islice
 
 from observer_view import show_sources
 from pma_model_profile import MATERIAL_LIMITS
@@ -30,9 +31,14 @@ def legacy_notes(entries):
 
 
 class MaterialSelection:
-    def __init__(self, mode):
+    def __init__(self, mode, *, history_lookup=False):
         self.limits = MATERIAL_LIMITS[mode]
+        self.history_lookup = history_lookup
+        self.reset()
+
+    def reset(self):
         self.sources = {}
+        self.history = {}
 
     def policy(self, name):
         limit = self.limits[name]
@@ -48,6 +54,15 @@ class MaterialSelection:
             name = fn['name']
             if name == 'memory_read':
                 fn['description'] = 'Read knowledge.md with line numbers. Use bank_id "knowledge".'
+                if self.history_lookup:
+                    fn['description'] += (
+                        ' Optionally find literal text in the bank and earlier public work. '
+                        'Open a matching round with its bank_id (e.g. "r25") before quoting it.')
+                    fn['parameters']['properties'] = {
+                        'bank_id': {'type': 'string', 'description': 'knowledge or a past round, e.g. r25'},
+                        'find': {'type': 'string', 'description': 'Literal text to find with knowledge'},
+                        'page': {'type': 'integer', 'minimum': 1, 'description': 'Search page, starting at 1'},
+                    }
             if name not in self.limits:
                 continue
             fn['description'] = ('Append material from task or recent work to knowledge.md.'
@@ -61,10 +76,16 @@ class MaterialSelection:
         rows = list(_file_lines(text))
         # A saved attribution must outlive the temporary address used to select it.
         self.sources[handle] = (origin or f'{handle} {label}', rows)
+        return self._numbered(handle, label, rows)
+
+    @staticmethod
+    def _numbered(handle, label, rows):
         lines = '\n'.join(f'{n}: ' + row.rstrip('\r\n') for n, row in enumerate(rows, 1))
         return f'[{handle}] {label} (total_lines={len(rows)})\n{lines}'
 
     def begin(self, task, trajectory):
+        if self.history_lookup:
+            self.history.update((k, v) for k, v in self.sources.items() if k.startswith('r'))
         self.sources.clear()
         assignment = self._show('task', 'Original assignment', task)
         if trajectory is None:
@@ -73,6 +94,30 @@ class MaterialSelection:
 
     def read(self, document):
         return self._show('knowledge.md', 'Earlier notes', document)
+
+    def lookup(self, args, memory):
+        """Search only numbered public work from previous wakes of this manager."""
+        bank = args.get('bank_id')
+        if isinstance(bank, str) and re.fullmatch(r'r[0-9]+', bank) and len(args) == 1:
+            passages = {k: v for k, v in self.history.items() if k.startswith(bank + 's')}
+            if not passages:
+                raise ValueError('Unknown earlier round. Search knowledge with find first.')
+            self.sources.update(passages)
+            return '\n'.join(self._numbered(k, *v) for k, v in passages.items())
+        word, page = args.get('find'), args.get('page', 1)
+        if (bank != 'knowledge' or set(args) - {'bank_id', 'find', 'page'}
+                or not isinstance(word, str) or not word.strip() or type(page) is not int or page < 1):
+            raise ValueError('Use knowledge with optional find and page, or an earlier round alone.')
+        self.read(memory.read())
+        rows = chain([('knowledge.md', self.sources['knowledge.md'])], self.history.items())
+        hits = (f'[{k}:{i}] {label} | {line[max(0, pos-120):pos+380].rstrip()}'
+                for k, (label, lines) in rows for i, line in enumerate(lines, 1)
+                if (pos := line.find(word)) >= 0)
+        start = (page - 1) * 20
+        result = list(islice(hits, start, start + 21))
+        if len(result) > 20:
+            result[-1] = f'More matches on page {page + 1}.'
+        return '\n'.join(result) or 'No literal matches on this page.'
 
     def _excerpt(self, name, match):
         handle, first, last = match.groups()

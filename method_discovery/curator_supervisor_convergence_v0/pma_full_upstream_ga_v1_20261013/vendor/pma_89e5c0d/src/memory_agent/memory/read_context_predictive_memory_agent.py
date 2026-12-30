@@ -327,6 +327,11 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
             raise ValueError(f"{label} content must be nonempty text")
         return content
 
+    def _read_bank(self, args):
+        if args != {"bank_id": "knowledge"}:
+            raise ValueError('memory_read requires exactly {"bank_id": "knowledge"}')
+        return self._format_memory_bank()
+
     def _record_p1_response(self, response, *, allowed_tools=None, exclusive_tools=None):
         native = getattr(response, "tool_calls", None) or []
         raw = getattr(response, "content", None) or ""
@@ -363,7 +368,9 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
         batch_error = None
         if exclusive_tools and len(parsed) > 1 and any(
                 name in exclusive_tools for _, name, _ in parsed):
-            batch_error = ('think, send_reminder and memory_add require separate responses, '
+            batch_error = ('Call finish alone. No calls in this batch were executed.'
+                           if 'finish' in exclusive_tools else
+                           'think, send_reminder and memory_add require separate responses, '
                            'with a fresh think before each write; no calls in this batch were executed')
         operations, results = [], []
         for call_id, name, args in parsed:
@@ -371,7 +378,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                 if batch_error:
                     raise ValueError(batch_error)
                 if allowed_tools is not None and name not in allowed_tools:
-                    if getattr(self, "_think_buffer", False) and name in {"send_reminder", "memory_add"}:
+                    if "think" in allowed_tools and name in {"send_reminder", "memory_add"}:
                         raise ValueError(
                             f"{name} was not executed: a fresh, successful standalone think is required. "
                             "Call think alone after your latest read or other tool operation, then "
@@ -382,9 +389,9 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                         raise ValueError("unsupported tool; available tools: " + ", ".join(available))
                     raise ValueError("tool unavailable in this stage; allowed: " + ", ".join(sorted(allowed_tools)))
                 if name == "memory_read":
-                    if set(args) != {"bank_id"} or args["bank_id"] != "knowledge":
-                        raise ValueError('memory_read requires exactly {"bank_id": "knowledge"}')
-                    operation = MemoryOperation(action="read", content=self._format_memory_bank())
+                    operation = MemoryOperation(action="read", content=self._read_bank(args))
+                elif getattr(self, '_defer_commit', False):
+                    operation = self._stage_material(name, args)
                 elif name == "memory_add":
                     content = self._write_content(name, args)
                     operation = MemoryOperation(action="add",
@@ -406,7 +413,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                        "memory_id": operation.memory_id, "error": operation.error}
             if name == "send_reminder" and operation.success:
                 receipt.update(status="recorded", delivered=False, content=operation.content)
-            if name == "memory_read" and operation.success:
+            if name in {"memory_read", "select", "finish"} and operation.success:
                 receipt["content"] = operation.content
             results.append({"type": "tool_result", "tool_use_id": call_id,
                             "content": json.dumps(receipt, ensure_ascii=False)})
