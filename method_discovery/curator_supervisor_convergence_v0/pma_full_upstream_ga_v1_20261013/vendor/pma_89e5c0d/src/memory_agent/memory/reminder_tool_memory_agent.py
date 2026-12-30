@@ -105,6 +105,8 @@ INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
 
 _SELECTION_RULES = """The assignment in <task_description> and the work in <task_trajectory> belong to another agent. Choose which passages belong together. Keep the context that distinguishes a proposal, an action and its observed result."""
 
+_LINK_RECORDS = """Follow the same subject across the records. What would you miss if you relied on the task agent's latest account alone?"""
+
 _SELECTION_TOOLS = """## Tool calls
 
 - Before each send_reminder, call memory_read. All reminders are delivered in order at the end of a normal wake.
@@ -177,7 +179,8 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
                  max_wake_rounds=None, independent_role=False, brief=False,
-                 work_view=False, commission='none', select_material=False, **kwargs):
+                 work_view=False, commission='none', select_material=False,
+                 link_records=False, keyword_read=False, **kwargs):
         self._brief = brief
         self._work_view = work_view
         self._commission = commission
@@ -187,12 +190,13 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             from material_selection import MaterialSelection
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
-            self._selection = MaterialSelection(select_material)
+            self._selection = MaterialSelection(select_material, keyword_read=keyword_read)
             if max_wake_rounds is None:
                 max_wake_rounds = MAX_SELECTION_ROUNDS
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
             tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
-            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
+            rules = _SELECTION_RULES + ('\n\n' + _LINK_RECORDS if link_records else '')
+            self._note_system = '\n\n'.join((role, rules, _RECALL_STEP, _SAVE_STEP, tools))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -220,6 +224,13 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         if self._selection is not None:
             return self._selection.read(self.memory.read())
         return super()._format_memory_bank(observation)
+
+    def _read_content(self, args):
+        if self._selection and self._selection.keyword_read and 'keyword' in args:
+            if set(args) != {'bank_id', 'keyword'} or args['bank_id'] != 'knowledge':
+                raise ValueError('Use bank_id "knowledge" and an optional keyword.')
+            return self._selection.find(args['keyword'])
+        return super()._read_content(args)
 
     def _write_content(self, name, args):
         try:

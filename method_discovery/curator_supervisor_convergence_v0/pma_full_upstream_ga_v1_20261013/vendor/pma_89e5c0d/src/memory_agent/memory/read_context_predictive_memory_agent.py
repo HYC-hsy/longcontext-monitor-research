@@ -318,6 +318,11 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                            "Continue." if operations else DECISION_RECOVERY_PROMPT)
             prior = self._p1_prior(user_prompt, new_wake=False)
 
+    def _read_content(self, args):
+        if args != {"bank_id": "knowledge"}:
+            raise ValueError('memory_read requires exactly {"bank_id": "knowledge"}')
+        return self._format_memory_bank()
+
     def _write_content(self, name, args):
         if set(args) != {"content"}:
             raise ValueError(f"{name} accepts only content")
@@ -382,9 +387,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                         raise ValueError("unsupported tool; available tools: " + ", ".join(available))
                     raise ValueError("tool unavailable in this stage; allowed: " + ", ".join(sorted(allowed_tools)))
                 if name == "memory_read":
-                    if set(args) != {"bank_id"} or args["bank_id"] != "knowledge":
-                        raise ValueError('memory_read requires exactly {"bank_id": "knowledge"}')
-                    operation = MemoryOperation(action="read", content=self._format_memory_bank())
+                    operation = MemoryOperation(action="read", content=self._read_content(args))
                 elif name == "memory_add":
                     content = self._write_content(name, args)
                     operation = MemoryOperation(action="add",

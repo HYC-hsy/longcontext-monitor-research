@@ -30,8 +30,9 @@ def legacy_notes(entries):
 
 
 class MaterialSelection:
-    def __init__(self, mode):
+    def __init__(self, mode, *, keyword_read=False):
         self.limits = MATERIAL_LIMITS[mode]
+        self.keyword_read = keyword_read
         self.sources = {}
 
     def policy(self, name):
@@ -48,6 +49,12 @@ class MaterialSelection:
             name = fn['name']
             if name == 'memory_read':
                 fn['description'] = 'Read knowledge.md with line numbers. Use bank_id "knowledge".'
+                if self.keyword_read:
+                    fn['parameters']['properties']['keyword'] = {
+                        'type': 'string',
+                        'description': 'Optional. Find this literal text (case insensitive) in the numbered '
+                                       'assignment, recent work and last bank read. Omit to read the whole bank.',
+                    }
             if name not in self.limits:
                 continue
             fn['description'] = ('Append material from task or recent work to knowledge.md.'
@@ -73,6 +80,29 @@ class MaterialSelection:
 
     def read(self, document):
         return self._show('knowledge.md', 'Earlier notes', document)
+
+    def find(self, keyword):
+        """Search the same numbered lines the manager can quote, without changing the snapshot."""
+        if not isinstance(keyword, str) or not keyword.strip():
+            raise ValueError('Use a nonblank keyword or omit it to read the whole bank.')
+        needle = keyword.casefold()
+        hits = []
+        remaining = MAX_MATERIAL_CHARS
+        for handle, (label, rows) in self.sources.items():
+            heading = f'[{handle}] {label.removeprefix(handle + " ")}\n'
+            for number, row in enumerate(rows, 1):
+                if handle == 'knowledge.md' and row.startswith('### '):
+                    heading = f'[{handle}] {row[4:].rstrip()}\n'
+                elif needle in row.casefold():
+                    hit = f'{heading}{number}: ' + row.rstrip('\r\n')
+                    heading = ''
+                    remaining -= len(hit) + 1
+                    if remaining < 0:
+                        return 'Too much matching text to show together. Try a more specific keyword.'
+                    hits.append(hit)
+        scope = '' if 'knowledge.md' in self.sources else (
+            'Bank not yet included. Omit keyword to read knowledge.md.\n')
+        return scope + ('\n'.join(hits) or 'No matching lines in the displayed passages.')
 
     def _excerpt(self, name, match):
         handle, first, last = match.groups()

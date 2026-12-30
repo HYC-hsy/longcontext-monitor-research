@@ -8,7 +8,7 @@ from memory_agent.memory.context_predictive_memory_agent import PMAPhaseError
 from memory_agent.memory.ga_context_history import GAHistoryIntegrityError
 from memory_agent.memory.reminder_tool_memory_agent import MAX_SELECTION_ROUNDS
 from observer_view import render
-from pma_model_profile import READ_CONTEXT, observation_settings
+from pma_model_profile import READ_CONTEXT, observation_settings, observer_kwargs
 from task_knowledge_file import KnowledgePublicationError, MarkdownBank
 from test_observer_view import paired
 from test_predictive_memory_read import call, receipts, response, run
@@ -30,6 +30,81 @@ def write(name, ident, **args):
 def test_requires_a_public_source_view(options):
     with pytest.raises(ValueError):
         observation_settings({'observation': options}, READ_CONTEXT)
+
+
+@pytest.mark.parametrize('link,keyword', [(False, False), (True, False), (False, True), (True, True)])
+def test_record_linking_is_independent_of_keyword_access(tmp_path, link, keyword):
+    options = dict(source_view=True, independent_role=True, select_material='brief',
+                   link_records=link, keyword_read=keyword)
+    settings = observation_settings({'observation': options}, READ_CONTEXT)
+    agent = make(read(), done(), memory=MarkdownBank(tmp_path), **observer_kwargs(settings))
+    result = run(agent)
+    request = agent.llm.calls[0]
+    assert ('latest account alone' in request['system']) == link
+    tools = {t['function']['name']: t['function'] for t in request['tools']}
+    assert set(tools) == {'memory_read', 'think'}
+    params = tools['memory_read']['parameters']
+    assert ('keyword' in params['properties']) == keyword
+    assert params['required'] == ['bank_id']
+    assert result.termination == 'wake_no_tool' and not result.should_inject
+
+
+@pytest.mark.parametrize('option', ['link_records', 'keyword_read'])
+def test_record_options_require_numbered_sources_and_boolean_switches(option):
+    for options in ({option: True}, {option: 'false', 'select_material': 'brief', 'source_view': True}):
+        with pytest.raises(ValueError):
+            observation_settings({'observation': options}, READ_CONTEXT)
+
+
+def test_keyword_search_keeps_original_addresses_and_write_permissions(tmp_path):
+    task = 'Follow lot [X].'
+    step = paired()
+    step['events'][2]['payload']['content'] = 'lot 9\nLot [X] arrived.'
+    bank = MarkdownBank(tmp_path)
+    bank.save_knowledge('### Previous observation\n> Unrelated\n> Lot [x] delayed.')
+    agent = make(read(), write('memory_read', 'q', bank_id='knowledge', keyword='[X]'),
+                 think(), remind('{{file:knowledge.md:3:3}} {{file:r1s4:2:2}}'),
+                 think(ident='t2'), add('{{file:knowledge.md:3:3}}'), done(),
+                 keyword_read=True, select_material='brief', memory=bank)
+    agent.set_phase1_context(task=task, trajectory='')
+    agent.pin_assignment()
+    result = run(agent, render([step], {}), task=task)
+    hits = receipts(agent.llm.calls[2])[-1]['content']
+    assert '[task]' in hits and '[r1s4]' in hits
+    assert '2: Lot [X] arrived.' in hits and '[knowledge.md] Previous observation' in hits
+    assert '3: > Lot [x] delayed.' in hits and 'Unrelated' not in hits and 'lot 9' not in hits
+    assert result.context_for_action.index('delayed') < result.context_for_action.index('arrived')
+    assert not result.operations[-1].success and len(bank) == 1
+
+
+def test_keyword_scope_is_only_numbered_material_in_this_wake():
+    view = MaterialSelection('brief', keyword_read=True)
+    view.begin('task', None)
+    view.read('### Prior\n> old\n> other\n> old again\n### Later\n> Old')
+    assert view.find('OLD') == ('[knowledge.md] Prior\n2: > old\n4: > old again\n'
+                                '[knowledge.md] Later\n6: > Old')
+    view.begin('task', '')
+    assert 'Bank not yet included' in view.find('old')
+    assert '> old' not in view.find('old')
+    view.read('### Prior\n> ' + 'X' * MAX_MATERIAL_CHARS)
+    assert 'specific keyword' in view.find('X')
+    assert 'No matching lines' in view.find('old')
+
+
+@pytest.mark.parametrize('enabled,args', [
+    (False, dict(bank_id='knowledge', keyword='ok')),
+    (True, dict(bank_id='knowledge', keyword=None)),
+    (True, dict(bank_id='knowledge', keyword=' ')),
+    (True, dict(bank_id='knowledge', keyword='a', path='other')),
+    (True, dict(bank_id='other', keyword='a')),
+])
+def test_rejected_search_can_retry_normal_read(tmp_path, enabled, args):
+    agent = make(write('memory_read', 'bad', **args), read(), done(),
+                 keyword_read=enabled, select_material='brief', memory=MarkdownBank(tmp_path))
+    result = run(agent)
+    assert [op.success for op in result.operations] == [False, True]
+    assert result.operations[-1].content == '[knowledge.md] Earlier notes (total_lines=0)\n'
+    assert len(agent.memory) == 0 and not result.should_inject
 
 
 def test_delayed_read_and_new_evidence_keep_their_sources(tmp_path):
