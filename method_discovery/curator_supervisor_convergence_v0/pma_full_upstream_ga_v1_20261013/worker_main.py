@@ -423,8 +423,9 @@ async def serve(args: argparse.Namespace) -> None:
                     return LLMResponse(content='Read existing memory.', tool_calls=[SimpleNamespace(
                         id=f'offline-read-{read_context_fake_calls}', function=SimpleNamespace(
                             name='memory_read', arguments={'bank_id': 'knowledge'}))])
-                needs_output = (not any(op.action == 'send_reminder' and op.success
-                                        for op in manager._phase1_operations) or
+                has_reminder = any(op.action == manager.reminder_name and op.success
+                                   for op in manager._phase1_operations)
+                needs_output = (not has_reminder or
                     (getattr(args, 'fake_memory_update', False) and not any(
                         op.action == 'add' and op.success for op in manager._phase1_operations)))
                 last = manager._phase1_operations[-1]
@@ -437,10 +438,10 @@ async def serve(args: argparse.Namespace) -> None:
                 if agent._observation.get('select_material') and needs_output:
                     n = next(i for i, line in enumerate(agent._task_description.splitlines(), 1) if line.strip())
                     reminder = saved = {'content': '{{file:task:%d:%d}}' % (n, n)}
-                if not any(op.action == 'send_reminder' and op.success for op in manager._phase1_operations):
+                if not has_reminder:
                     return LLMResponse(content='The synthetic result is relevant.', tool_calls=[SimpleNamespace(
                         id=f'offline-remind-{read_context_fake_calls}', function=SimpleNamespace(
-                            name='send_reminder', arguments=reminder))])
+                            name=manager.reminder_name, arguments=reminder))])
                 if getattr(args, 'fake_memory_update', False) and not any(
                         op.action == 'add' and op.success for op in manager._phase1_operations):
                     return LLMResponse(content='Save synthetic information.', tool_calls=[SimpleNamespace(

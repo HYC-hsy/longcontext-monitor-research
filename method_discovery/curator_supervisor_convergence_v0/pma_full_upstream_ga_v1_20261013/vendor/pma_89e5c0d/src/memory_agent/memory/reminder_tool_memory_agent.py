@@ -65,7 +65,7 @@ Choose which details to put together. The only thing you may add is the connecti
 
 Give exact answers when the record has them. Distinguish what someone claimed from what was actually checked. Your own notes, reminders, and earlier summaries are not independent evidence."""
 
-_RECALL_STEP = """## 1. Recognize a disconnect between earlier and later steps
+_RECALL_TEMPLATE = """## 1. Recognize a disconnect between earlier and later steps
 
 Use memory_read with bank_id "knowledge" to review the whole bank. If you have only the assignment, go straight to step 2.
 
@@ -73,7 +73,14 @@ Look back over the newly observed work. What earlier information matters to a st
 
 When the work calls for earlier information and the task agent overlooks it, there is a disconnect. An unfinished step alone is not a disconnect.
 
-Use send_reminder only when revisiting the disconnect would still help. Put the overlooked detail beside the relevant part of the work. If a conclusion depends on an assumption, show how far the evidence supports it. If no reminder is needed, do not call send_reminder."""
+{action} Put the overlooked detail beside the relevant part of the work. If a conclusion depends on an assumption, show how far the evidence supports it. {skip}"""
+
+_RECALL_DRAFT = _RECALL_TEMPLATE.format(
+    action='Start a draft only when revisiting the disconnect would still help.',
+    skip='If no reminder is needed, leave no pending draft.')
+_RECALL_STEP = _RECALL_TEMPLATE.format(
+    action='Use send_reminder only when revisiting the disconnect would still help.',
+    skip='If no reminder is needed, do not call send_reminder.')
 
 _SAVE_STEP = """## 2. Predict and save
 
@@ -105,18 +112,27 @@ INDEPENDENT_SYSTEM = _INDEPENDENT_ROLE + '\n\n' + _NOTE_RULES
 
 _SELECTION_RULES = """The assignment in <task_description> and the work in <task_trajectory> belong to another agent. Choose which passages belong together. Keep the context that distinguishes a proposal, an action and its observed result."""
 
+_SELECTION_CALLS = """- Before each send_reminder, call memory_read. All reminders are delivered in order at the end of a normal wake.
+- Immediately before each memory_add or send_reminder, call think alone to plan your selection. After the receipt, make that single call if still useful.
+- Both tools take only `content`."""
+
+_DRAFT_CALLS = """- Before drafting a new reminder, call memory_read. Only drafts left at the end of a normal wake reach the task agent, in order.
+- Immediately before each memory_add or new draft, call think alone to plan your selection. After the receipt, make that single call if still useful.
+- To revise a draft, call draft_reminder directly with its id and complete new content. To withdraw it, set content to "". Omit id only to start a separate draft.
+- For new or revised content, use the original material."""
+
+_DRAFT_REVIEW = """If you were writing the reminder now, what would you put in front of the task agent? As you read and save material, keep the draft you would send now."""
+
 _SELECTION_TOOLS = """## Tool calls
 
-- Before each send_reminder, call memory_read. All reminders are delivered in order at the end of a normal wake.
-- Immediately before each memory_add or send_reminder, call think alone to plan your selection. After the receipt, make that single call if still useful.
-- Both tools take only `content`. Cite one or more numbered passages in reading order with {{file:source:first:last}}, e.g. {{file:task:1:2}}. Use the source in brackets. Line numbers include both ends.
+%s Cite one or more numbered passages in reading order with {{file:source:first:last}}, e.g. {{file:task:1:2}}. Use the source in brackets. Line numbers include both ends.
 - Save from task or the latest work. Reminders can also quote lines from this wake's memory_read, e.g. {{file:knowledge.md:2:3}}. The tools supply source labels. Earlier notes are not independent evidence.
 - memory_add: %s
-- send_reminder: %s
+- %s: %s
 - When done, end the wake with a short plain-text reply and no tool calls."""
 
 
-def wake_commission(mode, first):
+def wake_commission(mode, first, recall=_RECALL_STEP):
     """Reuse the actual system steps. Never put the example or tool policy in the material."""
     if mode == 'none':
         return ''
@@ -128,7 +144,7 @@ def wake_commission(mode, first):
                 'beside the relevant part of the work.\n\nThen predict which details the task '
                 'agent may need to revisit eight turns from now and save them.')
     elif mode == 'full':
-        body = _SAVE_STEP if first else _RECALL_STEP + '\n\n' + _SAVE_STEP
+        body = _SAVE_STEP if first else recall + '\n\n' + _SAVE_STEP
     else:
         raise ValueError('unknown wake commission')
     return '\n\n## Your task as the information manager\n\n' + body
@@ -173,11 +189,18 @@ MAX_SELECTION_ROUNDS = 32
 
 
 class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
-    """Original reminder loop, optionally requiring think before each write."""
+    """Manage independent reminders and bank writes in a single wake."""
 
     def __init__(self, *args, think_buffer=False, receipt_only_continuation=False,
                  max_wake_rounds=None, independent_role=False, brief=False,
-                 work_view=False, commission='none', select_material=False, **kwargs):
+                 work_view=False, commission='none', select_material=False,
+                 reminder_drafts=None, **kwargs):
+        if reminder_drafts is not None and (
+                select_material != 'brief' or reminder_drafts not in ('edit', 'review')):
+            raise ValueError('reminder drafts require brief selection and edit or review')
+        self._drafts = reminder_drafts
+        self.reminder_name = 'draft_reminder' if reminder_drafts else 'send_reminder'
+        self._recall = _RECALL_DRAFT + '\n\n' + _DRAFT_REVIEW if reminder_drafts else _RECALL_STEP
         self._brief = brief
         self._work_view = work_view
         self._commission = commission
@@ -187,12 +210,14 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             from material_selection import MaterialSelection
             if not think_buffer or work_view:
                 raise ValueError('material selection requires buffered writes and the source view')
-            self._selection = MaterialSelection(select_material)
+            self._selection = MaterialSelection(select_material, self.reminder_name)
             if max_wake_rounds is None:
                 max_wake_rounds = MAX_SELECTION_ROUNDS
             role = _INDEPENDENT_ROLE if independent_role else _ORIGINAL_ROLE
-            tools = _SELECTION_TOOLS % (self._selection.policy('memory_add'), self._selection.policy('send_reminder'))
-            self._note_system = '\n\n'.join((role, _SELECTION_RULES, _RECALL_STEP, _SAVE_STEP, tools))
+            tools = _SELECTION_TOOLS % (_DRAFT_CALLS if reminder_drafts else _SELECTION_CALLS,
+                                        self._selection.policy('memory_add'), self.reminder_name,
+                                        self._selection.policy(self.reminder_name))
+            self._note_system = '\n\n'.join((role, _SELECTION_RULES, self._recall, _SAVE_STEP, tools))
         if not isinstance(think_buffer, bool):
             raise ValueError('think_buffer must be a boolean')
         if max_wake_rounds is not None and (type(max_wake_rounds) is not int or max_wake_rounds < 3):
@@ -221,17 +246,25 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             return self._selection.read(self.memory.read())
         return super()._format_memory_bank(observation)
 
-    def _write_content(self, name, args):
+    @property
+    def _pending(self):
+        # An empty slot keeps later draft numbers stable after a withdrawal.
+        return {i: text for i, text in enumerate(self._recorded_reminders, 1) if text}
+
+    def _write_content(self, name, args, *, replacing=None):
         try:
             content = super()._write_content(name, args)
             if self._selection is None:
                 return content
             used = sum(len(op.content) + 2 for op in self._phase1_operations
-                       if op.success and op.action in ('add', 'send_reminder'))
+                       if op.success and op.action == 'add')
+            used += sum(len(text) + 2 for i, text in self._pending.items() if i != replacing)
             return self._selection.render(name, content, used_chars=used)
         except ValueError as exc:
             if self._selection is None:
                 raise
+            if replacing is not None:
+                raise ValueError(f'Draft {replacing} unchanged. {exc} Retry with the same id.') from exc
             raise ValueError(f'{name} was not executed. {exc} '
                              'Call think alone before retrying, or finish this wake.') from exc
 
@@ -264,10 +297,12 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             self._active_phase1[0] = self._material_message(material)
         self._phase1_history = self._p1_messages()
 
-    def get_tools_schema(self):
-        tools = super().get_tools_schema() + [copy.deepcopy(REMINDER_TOOL)]
+    def get_tools_schema(self, *, edits_only=False):
+        reminder = copy.deepcopy(REMINDER_TOOL)
+        reminder['function']['name'] = self.reminder_name
+        tools = super().get_tools_schema() + [reminder]
         if self._selection is not None:
-            tools = self._selection.tools(tools)
+            self._selection.tools(tools, edits_only=edits_only)
         return tools + [copy.deepcopy(THINK_TOOL)] if self._think_buffer else tools
 
     def _record_thought(self, args):
@@ -278,10 +313,39 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             raise ValueError('thought must be nonempty text')
         return MemoryOperation(action='think', content=thought)
 
-    def _record_reminder(self, args):
-        content = self._write_content('send_reminder', args)
-        self._recorded_reminders.append(content)
-        return MemoryOperation(action='send_reminder', content=content)
+    def _record_reminder(self, args, *, edits_only):
+        if self._drafts and edits_only and 'id' not in args:
+            raise ValueError('Provide an id to edit a pending draft, or call think alone before a new draft.')
+        if self._drafts and 'id' in args:
+            number = args['id']
+            if type(number) is not int or number not in self._pending:
+                raise ValueError('Use an id from pending_reminders in this wake.')
+            if set(args) != {'id', 'content'}:
+                raise ValueError('Provide id and complete content. Use content="" to withdraw.')
+            content = args['content']
+            if content != '':
+                content = self._write_content(self.reminder_name, {'content': content}, replacing=number)
+            self._recorded_reminders[number - 1] = content
+        else:
+            content = self._write_content(self.reminder_name, args)
+            self._recorded_reminders.append(content)
+        return MemoryOperation(action=self.reminder_name, content=content)
+
+    def _tool_receipt(self, name, operation):
+        receipt = super()._tool_receipt(name, operation)
+        if not self._drafts:
+            return receipt
+        if name == self.reminder_name:
+            receipt['delivered'] = False
+        elif (self._drafts == 'review' and operation.success and self._pending
+              and name in ('memory_read', 'memory_add')):
+            if name == 'memory_add':
+                receipt['saved_content'] = operation.content
+        else:
+            return receipt
+        receipt['pending_reminders'] = [
+            {'id': i, 'content': text} for i, text in self._pending.items()]
+        return receipt
 
     async def process(self, observation, step_count=0):
         self._step = step_count
@@ -292,7 +356,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
         try:
             first = self._task_anchor is None
             material = self._build_phase1_prompt(observation, step_count)
-            tail = wake_commission(self._commission, first)
+            tail = wake_commission(self._commission, first, self._recall)
             prompt = material + tail
             response = await self._call_llm_phase1(prompt)
             termination = 'wake_no_tool'
@@ -306,14 +370,16 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                            else 'wake_tool_recovery_exhausted')
             self._unified_rounds[-1]['stop_reason'] = str(exc)
         except Exception as exc:
+            if self._drafts:
+                self._recorded_reminders.clear()
             raise PMAPhaseError('unified', exc) from exc
         finally:
             if tail:
                 self._retain_material(first, material)
+        final = '\n\n'.join(self._pending.values())
         return UnifiedMemoryAgentResult(
             operations=list(self._phase1_operations),
-            should_inject=bool(self._recorded_reminders),
-            context_for_action='\n\n'.join(self._recorded_reminders) or None,
+            should_inject=bool(final), context_for_action=final or None,
             raw_response_phase1=getattr(response, 'content', None) or '',
             user_prompt_phase1=prompt, loop_mode='reminder_tool',
             loop_rounds=copy.deepcopy(self._unified_rounds), termination=termination)
@@ -331,20 +397,21 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             allowed = None
             if self._think_buffer and not thought_ready:
                 allowed = {'memory_read', 'think'}
+                if self._drafts and self._pending:
+                    allowed.add(self.reminder_name)
             system = self._note_system if self._think_buffer else REMINDER_TOOL_SYSTEM
             if self._p1_public_text_missing:
                 system += '\n\n' + PUBLIC_FORECAST_REMINDER
-            tools = self.get_tools_schema()
+            tools = self.get_tools_schema(edits_only=allowed is not None)
             if allowed is not None:
                 tools = [tool for tool in tools if tool['function']['name'] in allowed]
             response = await self.llm.call(prompt=user_prompt, system=system,
                 tools=tools, message_history=prior)
             operations, _ = self._record_p1_response(response, allowed_tools=allowed,
-                exclusive_tools={'think', 'send_reminder', 'memory_add'} if self._think_buffer else None)
+                exclusive_tools={'think', self.reminder_name, 'memory_add'} if self._think_buffer else None)
             self._phase1_operations.extend(operations)
             if operations:
-                # A fresh, successful standalone think authorizes one subsequent write.
-                # Reads bring new material; writes and errors require consideration again.
+                # Only new reminders and bank writes consume a fresh standalone think.
                 thought_ready = (len(operations) == 1 and operations[0].success
                                  and operations[0].action == 'think')
             raw = getattr(response, 'content', None) or ''
@@ -358,7 +425,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
                 'round': len(self._unified_rounds) + 1, 'stage': 'manage',
                 'prompt': user_prompt, 'content': raw,
                 'operation_count': len(operations), 'tool_error': failed,
-                'reminders_recorded': len(self._recorded_reminders),
+                'reminders_recorded': len(self._pending),
                 'wake_completed': completed})
             if self._think_buffer:
                 self._unified_rounds[-1].update(
@@ -371,7 +438,7 @@ class ReminderToolMemoryAgent(ReadContextPredictiveMemoryAgent):
             if error_rounds >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:
                 raise PMAToolRecoveryExhausted(f'{error_rounds} consecutive tool-error rounds')
             # The mandatory think between write attempts is not a successful retry.
-            if self._think_buffer and any(op.action in ('memory_add', 'add', 'send_reminder')
+            if self._think_buffer and any(op.action in ('memory_add', 'add', self.reminder_name)
                                           for op in operations):
                 failed_writes = failed_writes + 1 if failed else 0
                 if failed_writes >= MAX_CONSECUTIVE_TOOL_ERROR_ROUNDS:

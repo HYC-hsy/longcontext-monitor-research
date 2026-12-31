@@ -54,7 +54,7 @@ def observation_settings(profile, candidate):
     options = profile['observation']
     if (candidate != READ_CONTEXT or not isinstance(options, dict)
             or options.keys() - {'start', 'source_view', 'independent_role', 'work_view', 'commission',
-                                 'select_material'}
+                                 'select_material', 'reminder_drafts'}
             or options.get('start', 'original') not in ('original', 'brief', 'pinned')
             or options.get('commission', 'none') not in ('none', 'short', 'full')
             or (options.get('source_view') and options.get('work_view'))
@@ -65,6 +65,9 @@ def observation_settings(profile, candidate):
     if mode is not False and (not isinstance(mode, str) or mode not in MATERIAL_LIMITS
                               or not options.get('source_view')):
         raise ValueError('observation.select_material requires source_view and quotes, mixed or brief')
+    if 'reminder_drafts' in options and (
+            mode != 'brief' or options['reminder_drafts'] not in ('edit', 'review')):
+        raise ValueError('observation.reminder_drafts requires brief selection and edit or review')
     return dict(options)
 
 
@@ -74,6 +77,7 @@ def observer_kwargs(options):
                 independent_role=options.get('independent_role', False),
                 work_view=options.get('work_view', False),
                 select_material=options.get('select_material', False),
+                reminder_drafts=options.get('reminder_drafts'),
                 commission=options.get('commission', 'none'))
 
 

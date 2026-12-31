@@ -327,6 +327,15 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
             raise ValueError(f"{label} content must be nonempty text")
         return content
 
+    def _tool_receipt(self, name, operation):
+        receipt = {"action": operation.action, "success": operation.success,
+                   "memory_id": operation.memory_id, "error": operation.error}
+        if name == "send_reminder" and operation.success:
+            receipt.update(status="recorded", delivered=False, content=operation.content)
+        if name == "memory_read" and operation.success:
+            receipt["content"] = operation.content
+        return receipt
+
     def _record_p1_response(self, response, *, allowed_tools=None, exclusive_tools=None):
         native = getattr(response, "tool_calls", None) or []
         raw = getattr(response, "content", None) or ""
@@ -360,18 +369,23 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                            "input": copy.deepcopy(args)} for call_id, name, args in parsed)
         self._active_phase1.append(assistant)
         self._seen_call_ids.update(ids)
+        reminder = getattr(self, 'reminder_name', None)
         batch_error = None
         if exclusive_tools and len(parsed) > 1 and any(
                 name in exclusive_tools for _, name, _ in parsed):
-            batch_error = ('think, send_reminder and memory_add require separate responses, '
-                           'with a fresh think before each write; no calls in this batch were executed')
+            if reminder == 'draft_reminder':
+                batch_error = ('Call think, draft_reminder and memory_add separately. '
+                               'No calls in this batch were executed.')
+            else:
+                batch_error = ('think, send_reminder and memory_add require separate responses, '
+                               'with a fresh think before each write; no calls in this batch were executed')
         operations, results = [], []
         for call_id, name, args in parsed:
             try:
                 if batch_error:
                     raise ValueError(batch_error)
                 if allowed_tools is not None and name not in allowed_tools:
-                    if getattr(self, "_think_buffer", False) and name in {"send_reminder", "memory_add"}:
+                    if getattr(self, "_think_buffer", False) and name in {reminder, "memory_add"}:
                         raise ValueError(
                             f"{name} was not executed: a fresh, successful standalone think is required. "
                             "Call think alone after your latest read or other tool operation, then "
@@ -389,8 +403,8 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                     content = self._write_content(name, args)
                     operation = MemoryOperation(action="add",
                         memory_id=self.memory.save_knowledge(content), content=content)
-                elif name == "send_reminder" and hasattr(self, "_record_reminder"):
-                    operation = self._record_reminder(args)
+                elif name == reminder:
+                    operation = self._record_reminder(args, edits_only=allowed_tools is not None)
                 elif name == "think" and getattr(self, "_think_buffer", False):
                     operation = self._record_thought(args)
                 else:
@@ -402,12 +416,7 @@ class ReadContextPredictiveMemoryAgent(ContextPredictiveMemoryAgent):
                     raise
                 operation = MemoryOperation(action=name, success=False, error=str(exc))
             operations.append(operation)
-            receipt = {"action": operation.action, "success": operation.success,
-                       "memory_id": operation.memory_id, "error": operation.error}
-            if name == "send_reminder" and operation.success:
-                receipt.update(status="recorded", delivered=False, content=operation.content)
-            if name == "memory_read" and operation.success:
-                receipt["content"] = operation.content
+            receipt = self._tool_receipt(name, operation)
             results.append({"type": "tool_result", "tool_use_id": call_id,
                             "content": json.dumps(receipt, ensure_ascii=False)})
         if results:

@@ -30,8 +30,9 @@ def legacy_notes(entries):
 
 
 class MaterialSelection:
-    def __init__(self, mode):
-        self.limits = MATERIAL_LIMITS[mode]
+    def __init__(self, mode, reminder_name='send_reminder'):
+        limits = MATERIAL_LIMITS[mode]
+        self.limits = {'memory_add': limits['memory_add'], reminder_name: limits['send_reminder']}
         self.sources = {}
 
     def policy(self, name):
@@ -42,7 +43,7 @@ class MaterialSelection:
             return 'You may interleave your own notes with the references.'
         return f'You may add up to {limit} non-whitespace characters in total per reminder.'
 
-    def tools(self, tools):
+    def tools(self, tools, *, edits_only=False):
         for tool in tools:
             fn = tool['function']
             name = fn['name']
@@ -50,11 +51,27 @@ class MaterialSelection:
                 fn['description'] = 'Read knowledge.md with line numbers. Use bank_id "knowledge".'
             if name not in self.limits:
                 continue
-            fn['description'] = ('Append material from task or recent work to knowledge.md.'
-                                 if name == 'memory_add' else
-                                 'Queue material from task, recent work or the latest knowledge.md read.')
-            fn['parameters']['properties']['content']['description'] = (
+            params = fn['parameters']
+            content = params['properties']['content']
+            content['description'] = (
                 'One or more {{file:source:first:last}} references in reading order. ' + self.policy(name))
+            if name == 'memory_add':
+                fn['description'] = 'Append material from task or recent work to knowledge.md.'
+            elif name == 'send_reminder':
+                fn['description'] = 'Queue material from task, recent work or the latest knowledge.md read.'
+            else:
+                fn['description'] = (
+                    'Draft a reminder for this wake. Revise the same draft when your understanding changes. '
+                    'Start a separate draft for a different disconnect. Only the drafts left when the wake '
+                    'ends normally reach the task agent.')
+                number = {'type': 'integer', 'minimum': 1, 'description': 'Pending draft number in this wake.'}
+                params['properties']['id'] = number
+                content['description'] += ' Supply the complete replacement, or an empty string with an id to withdraw.'
+                if edits_only:
+                    fn['description'] = 'Revise or withdraw a pending draft. A new draft requires think first.'
+                    params['required'].append('id')
+                else:
+                    number['description'] += ' Omit to start a new draft.'
         return tools
 
     def _show(self, handle, label, text, *, origin=None):

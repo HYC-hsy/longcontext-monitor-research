@@ -67,6 +67,9 @@ def run_worker(tmp_path, monkeypatch, save, options, expected_deliveries):
                     body = ('### task Original assignment, lines 1-1\n> Synthetic original task'
                             if document else 'Synthetic public result remains available.')
                     assert delivery['reminder'].count(body) == 1
+                    if options.get('reminder_drafts'):
+                        assert 'superseded' not in delivery['reminder']
+                        assert 'pending_reminders' not in delivery['reminder']
                     assert delivery['delivery'] == 'returned_not_confirmed_in_ga_request'
                 step = await exchange('actor_step', actor_attempt=i, step_status='normal',
                     trajectory={'schema': 'public-task-trajectory-v1', 'round': i, 'events': [
@@ -94,6 +97,8 @@ def run_worker(tmp_path, monkeypatch, save, options, expected_deliveries):
     (True, {'start': 'pinned', 'source_view': True, 'independent_role': True}),
     *((True, {'source_view': True, 'independent_role': True, 'select_material': mode})
       for mode in ('quotes', 'mixed', 'brief')),
+    *((True, {'source_view': True, 'independent_role': True, 'select_material': 'brief',
+              'reminder_drafts': mode}) for mode in ('edit', 'review')),
     (True, {'commission': 'full'}),
     (True, {'work_view': True, 'commission': 'short'}),
     (True, {'work_view': True, 'commission': 'full', 'independent_role': True}),
@@ -132,11 +137,18 @@ def test_production_worker_reads_thinks_delivers_and_finalizes(tmp_path, monkeyp
     receipts = [b for line in next(private.rglob('memory_tool_results.jsonl')).read_text().splitlines()
                 for b in json.loads(line)['tool_results']]
     ops = [json.loads(b['content']) for b in receipts]
-    expected = ['read', 'think', 'send_reminder'] + (['think', 'add'] if save else [])
+    drafts = options.get('reminder_drafts')
+    expected = ['read', 'think', 'draft_reminder' if drafts else 'send_reminder'] + (['think', 'add'] if save else [])
     assert [o['action'] for o in ops] == expected * wakes
     assert all(o['success'] for o in ops)
     assert all(o['status'] == 'recorded' and o['delivered'] is False
                for o in ops if o['action'] == 'send_reminder')
+    if drafts:
+        for op in ops:
+            if op['action'] == 'draft_reminder':
+                assert not op['delivered'] and [d['id'] for d in op['pending_reminders']] == [1]
+            if op['action'] == 'add':
+                assert ('pending_reminders' in op) == ('saved_content' in op) == (drafts == 'review')
     if document:
         assert '[r1s1] Task statement (total_lines=1)\n1: Synthetic result' in first_batch['prompt']
         path = responses/'knowledge'/'knowledge.md'
@@ -181,3 +193,26 @@ def test_worker_survives_rejected_writes_and_delivers_only_next_wake(tmp_path, m
     assert 'knowledge.md' in receipts(script.calls[10])[-1]['error']
     assert 'Synthetic original task' in receipts(script.calls[11])[-1]['content']
     assert (responses/'knowledge/knowledge.md').read_text().count('Synthetic original task') == 1
+
+
+def test_worker_delivers_only_the_revision_and_honors_withdrawal(tmp_path, monkeypatch):
+    import worker_main
+    from test_predictive_memory_read import Script
+    from test_remind_first_loop import done, read
+    from test_reminder_drafts import draft, ONE
+    from test_think_buffer import think
+
+    script = Script(
+        read(), think(), draft('first', ONE + ' superseded'), draft('edit', ONE, id=1), done(),
+        read('next'), think(ident='t2'), draft('second'), draft('withdraw', '', id=1), done())
+    audit = worker_main.install_transport_audit
+
+    def install(agent, archive):
+        agent._memory_llm.call = script.call
+        return audit(agent, archive)
+
+    monkeypatch.setattr(worker_main, 'install_transport_audit', install)
+    options = dict(source_view=True, independent_role=True, select_material='brief', reminder_drafts='review')
+    _, responses = run_worker(tmp_path, monkeypatch, False, options, {1})
+    assert len(script.calls) == 10
+    assert (responses/'knowledge/knowledge.md').read_bytes() == b''
