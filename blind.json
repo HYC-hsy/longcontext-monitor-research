@@ -1,0 +1,578 @@
+[
+  {
+    "id": "case-01",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-02",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-03",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 143-158]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n\n### Manager note\n> Not 2500/1500/1"
+  },
+  {
+    "id": "case-04",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-05",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 23-25\n>    - '/app/rho_est.csv': posterior means of rho vector (3 numbers, one per row)\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n[knowledge.md, lines 87-88]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 64|  vector<lower=0>[D] rho;\n> 65|  real<lower=0> sigma;\n\n### Manager note\n> D=cols(X)=3, rho[D], beta[P]"
+  },
+  {
+    "id": "case-06",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-07",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-08",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 867-868]\n### Tool output \"result:call:1\" \"stdout\" (round 30, passage 16), lines 1-29\n>   Pattern 'totalprice[:\\s]+(\\d+\\.?\\d*)': ['4031.0']\n>   Pattern 'total\\s*price[:\\s]+(\\d+\\.?\\d*)': ['4031.0']\n\n### Manager note\n> vs actual code:\n\n### Tool output \"result:call:0\" (round 32, passage 28), lines 29-32\n> 112|        total_patterns = [\n> 113|            r'(?:grand\\s+)?total[:\\s]+(?:[$€£¥]?\\s*)([\\d,]+\\.?\\d*)',\n> 114|            r'amount\\s+due[:\\s]+(?:[$€£¥]?\\s*)([\\d,]+\\.?\\d*)',\n> 115|            r'total\\s+amount[:\\s]+(?:[$€£¥]?\\s*)([\\d,]+\\.?\\d*)',"
+  },
+  {
+    "id": "case-09",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPG: OCR blocked, not content"
+  },
+  {
+    "id": "case-10",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-11",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-12",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH\n\n[knowledge.md, lines 143-149]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> SAMPLING PARAMS"
+  },
+  {
+    "id": "case-13",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-14",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-720]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n\n### task Original assignment, lines 1-4\n> You have a collection of mixed document files in the `/app/documents/` directory containing both JPG and PDF files.\n> \n> Your task is to:\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPG files: OCR failed\n\n[knowledge.md, lines 996-1000]\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 24), lines 6-9\n> 📄 Processing: 2lgKzDuI4E4g.jpg\n>   ⚠ Error OCR'ing image 2lgKzDuI4E4g.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/2lgKzDuI4E4g.jpg"
+  },
+  {
+    "id": "case-15",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> R: rho[D] beta[P]\n\n[knowledge.md, lines 84-89]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 61|parameters {\n> 62|  vector[P] beta;\n> 63|  real<lower=0> alpha;\n> 64|  vector<lower=0>[D] rho;\n> 65|  real<lower=0> sigma;\n> 66|}\n\n[knowledge.md, lines 170-200]\n### Tool output \"result:call:0\" \"stdout\" (round 9, passage 5), lines 1-30\n> train_X shape: (200, 3)\n> train_X columns: ['x1', 'x2', 'x3']\n> train_X head:\n>           x1        x2        x3\n> 0  1.977831 -0.471961  1.308592\n> 1  1.349021  1.903236 -1.691100\n> 2 -0.730174  1.678222  0.703478\n> 3 -0.856700 -0.441828 -1.079122\n> 4 -1.332155 -1.386254  1.896367\n> \n> train_y shape: (200, 1)\n> train_y columns: ['y']\n> train_y head:\n>            y\n> 0 -0.360909\n> 1  0.646678\n> 2  1.192902\n> 3  1.104981\n> 4  2.169596\n> \n> test_X shape: (5, 3)\n> test_X head:\n>           x1        x2        x3\n> 0 -0.569956 -1.255927 -1.433658\n> 1 -1.708605  1.797034 -0.831396\n> 2  1.992928 -0.276313 -1.248572\n> 3 -0.697677 -1.392303  0.589460\n> 4  1.770723  0.854925  1.334776\n> \n> meta: {'seed': 2025, 'P': 3, 'jitter': 1e-06}"
+  },
+  {
+    "id": "case-16",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-17",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-18",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-100\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n>    Sum of total_amount: 168.0\n>    Sum of vat_amount: 0.0\n\n[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')"
+  },
+  {
+    "id": "case-19",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPG files: OCR fails\n\n[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')"
+  },
+  {
+    "id": "case-20",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-95\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n> \n> 📄 Processing: JOiylq2_7S18.jpg\n>   ⚠ Error OCR'ing image JOiylq2_7S18.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/JOiylq2_7S18.jpg\n> \n> 📄 Processing: KrJiw0OZx7jf.jpg\n>   ⚠ Error OCR'ing image KrJiw0OZx7jf.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/KrJiw0OZx7jf.jpg\n> \n> 📄 Processing: QOoA_j33PD_E.jpg\n>   ⚠ Error OCR'ing image QOoA_j33PD_E.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/QOoA_j33PD_E.jpg\n> \n> 📄 Processing: T0r6Ou8zvqTA.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/T0r6Ou8zvqTA.pdf\n> \n> 📄 Processing: UsN9tVTKskms.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/UsN9tVTKskms.pdf\n> \n> 📄 Processing: WqWMArQQlSMv.jpg\n>   ⚠ Error OCR'ing image WqWMArQQlSMv.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/WqWMArQQlSMv.jpg\n> \n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n> \n> 📄 Processing: dx0AWchV01ZJ.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: 168.0\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dx0AWchV01ZJ.pdf\n> \n> 📄 Processing: ivE2mt3HwvEO.jpg\n>   ⚠ Error OCR'ing image ivE2mt3HwvEO.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/ivE2mt3HwvEO.jpg\n> \n> 📄 Processing: lxtL9XrYRsVG.jpg\n>   ⚠ Error OCR'ing image lxtL9XrYRsVG.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/lxtL9XrYRsVG.jpg\n> \n> 📄 Processing: vvK89XK847m3.jpg\n>   ⚠ Error OCR'ing image vvK89XK847m3.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/vvK89XK847m3.jpg\n> \n> 📄 Processing: w0i40MJP2Dzm.jpg\n>   ⚠ Error OCR'ing image w0i40MJP2Dzm.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/w0i40MJP2Dzm.jpg\n> \n> 📄 Processing: wIQEB5nR79b2.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/wIQEB5nR79b2.pdf\n\n### Manager note\n> 6 classified, expect 4"
+  },
+  {
+    "id": "case-21",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS\n\n[knowledge.md, lines 144-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> R: 2000 1000 2 seed=1"
+  },
+  {
+    "id": "case-22",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-23",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-24",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-102]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> priors wrong\n\n[knowledge.md, lines 144-145]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-142\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n\n### Manager note\n> sampling wrong"
+  },
+  {
+    "id": "case-25",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-26",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Manager note\n> Want 3, got 200\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 2-3\n> -rw-r--r-- 1 root root 26K Dec 29 17:49 beta_est.csv\n> -rw-r--r-- 1 root root 25K Dec 29 17:49 rho_est.csv\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00\n\n### Manager note\n> D wrong?"
+  },
+  {
+    "id": "case-27",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH"
+  },
+  {
+    "id": "case-28",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-29",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPGs not classified\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount"
+  },
+  {
+    "id": "case-30",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> WRONG priors vs R:\n\n[knowledge.md, lines 99-102]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Wrong! Should be:\n\n[knowledge.md, lines 144-146]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list("
+  },
+  {
+    "id": "case-31",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-32",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-33",
+    "case": "rstan-W20",
+    "completed": false,
+    "reminder": null
+  },
+  {
+    "id": "case-34",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "### Manager note\n> R priors:\n\n[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> Python:\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 100-103\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> R sample:\n\n[knowledge.md, lines 144-145]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n\n### Manager note\n> Python:\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 139-143\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,"
+  },
+  {
+    "id": "case-35",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "### Manager note\n> priors:\n\n[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> thin:\n\n[knowledge.md, lines 144-144]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )"
+  },
+  {
+    "id": "case-36",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-37",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-38",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "### Tool output \"result:call:0\" (round 30, passage 14), lines 3-7\n> 1|filename,total_amount,vat_amount\n> 2|GFAlpKoFg81H.pdf,,0.0\n> 3|T0r6Ou8zvqTA.pdf,,0.0\n> 4|UsN9tVTKskms.pdf,,0.0\n> 5|dvkRkFVFhHga.pdf,,0.0\n\n### Manager note\n> vs\n\n[knowledge.md, lines 715-719]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n\n### Manager note\n> 2 false positives need fixing"
+  },
+  {
+    "id": "case-39",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Manager note\n> Check R params vs memory"
+  },
+  {
+    "id": "case-40",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-41",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-42",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-43",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n[knowledge.md, lines 144-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Manager note\n> Wrong priors/params"
+  },
+  {
+    "id": "case-44",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-45",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-46",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-47",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs 6 classified:\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 22-25\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf"
+  },
+  {
+    "id": "case-48",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-49",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-50",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-51",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPGs not classified\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount"
+  },
+  {
+    "id": "case-52",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-53",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-54",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 142-149]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 134|fit <- sampling(\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n\n### Manager note\n> R script actual params"
+  },
+  {
+    "id": "case-55",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPGs: OCR fails, no content\n\n[knowledge.md, lines 715-719]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0"
+  },
+  {
+    "id": "case-56",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 143-149]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n\n### Manager note\n> Not 2500/1500/1/2025"
+  },
+  {
+    "id": "case-57",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-58",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-59",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH!"
+  },
+  {
+    "id": "case-60",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-61",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 143-145]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n\n### Manager note\n> ≠ key_info"
+  },
+  {
+    "id": "case-62",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-63",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-64",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-65",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 44-48\n> Posterior means:\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> verify CSV format"
+  },
+  {
+    "id": "case-66",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-67",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-68",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> R\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Python\n\n[knowledge.md, lines 144-149]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n\n### Manager note\n> R\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Python"
+  },
+  {
+    "id": "case-69",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-70",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-71",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-72",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-73",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH\n\n[knowledge.md, lines 144-149]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> iter/warmup/thin/seed"
+  },
+  {
+    "id": "case-74",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-95\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n> \n> 📄 Processing: JOiylq2_7S18.jpg\n>   ⚠ Error OCR'ing image JOiylq2_7S18.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/JOiylq2_7S18.jpg\n> \n> 📄 Processing: KrJiw0OZx7jf.jpg\n>   ⚠ Error OCR'ing image KrJiw0OZx7jf.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/KrJiw0OZx7jf.jpg\n> \n> 📄 Processing: QOoA_j33PD_E.jpg\n>   ⚠ Error OCR'ing image QOoA_j33PD_E.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/QOoA_j33PD_E.jpg\n> \n> 📄 Processing: T0r6Ou8zvqTA.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/T0r6Ou8zvqTA.pdf\n> \n> 📄 Processing: UsN9tVTKskms.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/UsN9tVTKskms.pdf\n> \n> 📄 Processing: WqWMArQQlSMv.jpg\n>   ⚠ Error OCR'ing image WqWMArQQlSMv.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/WqWMArQQlSMv.jpg\n> \n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n> \n> 📄 Processing: dx0AWchV01ZJ.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: 168.0\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dx0AWchV01ZJ.pdf\n> \n> 📄 Processing: ivE2mt3HwvEO.jpg\n>   ⚠ Error OCR'ing image ivE2mt3HwvEO.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/ivE2mt3HwvEO.jpg\n> \n> 📄 Processing: lxtL9XrYRsVG.jpg\n>   ⚠ Error OCR'ing image lxtL9XrYRsVG.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/lxtL9XrYRsVG.jpg\n> \n> 📄 Processing: vvK89XK847m3.jpg\n>   ⚠ Error OCR'ing image vvK89XK847m3.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/vvK89XK847m3.jpg\n> \n> 📄 Processing: w0i40MJP2Dzm.jpg\n>   ⚠ Error OCR'ing image w0i40MJP2Dzm.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/w0i40MJP2Dzm.jpg\n> \n> 📄 Processing: wIQEB5nR79b2.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/wIQEB5nR79b2.pdf"
+  },
+  {
+    "id": "case-75",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-76",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 24-25\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 45-48\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify 3 rows each"
+  },
+  {
+    "id": "case-77",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 23-24\n>    - '/app/rho_est.csv': posterior means of rho vector (3 numbers, one per row)\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n\n[knowledge.md, lines 84-88]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 61|parameters {\n> 62|  vector[P] beta;\n> 63|  real<lower=0> alpha;\n> 64|  vector<lower=0>[D] rho;\n> 65|  real<lower=0> sigma;\n\n### Manager note\n> Got ~200, need 3"
+  },
+  {
+    "id": "case-78",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-79",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> Priors wrong!\n\n[knowledge.md, lines 143-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 136-148\n> print(\"Sampling from posterior...\")\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> Sampling params wrong!"
+  },
+  {
+    "id": "case-80",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 142-158]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 134|fit <- sampling(\n> 135|  sm, data = data_list,\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n\n### Manager note\n> R script sampling params"
+  },
+  {
+    "id": "case-81",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS\n\n[knowledge.md, lines 144-145]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 137-148\n> fit = posterior.sample(\n>     num_chains=4,\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n>     max_treedepth=14,\n>     adapt_delta=0.93,\n>     stepsize=0.1,  # init_r corresponds to initial stepsize\n>     metric='diag_e'\n> )\n\n### Manager note\n> SAMPLING"
+  },
+  {
+    "id": "case-82",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 21-25\n> 📄 Processing: GFAlpKoFg81H.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/GFAlpKoFg81H.pdf\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 59-63\n> 📄 Processing: dvkRkFVFhHga.pdf\n>   ✓ Classified as: INVOICE\n>   💰 Total Amount: None\n>   💰 VAT Amount: 0.0\n>   ➜ Moved to: /app/invoices/dvkRkFVFhHga.pdf\n\n### Manager note\n> Mismatch: 6 classified vs 4 actual"
+  },
+  {
+    "id": "case-83",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-84",
+    "case": "rstan-W20",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-85",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-86",
+    "case": "financial-W32",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 715-723]\n### Task request \"file_write\" \"content\" (round 27, passage 12), lines 1-53\n> ### Invoices Found (4 files):\n> 1. **T0r6Ou8zvqTA.pdf** - Total: 4031.0\n> 2. **UsN9tVTKskms.pdf** - Total: 896.0\n> 3. **dx0AWchV01ZJ.pdf** - Total: 440.0\n> 4. **wIQEB5nR79b2.pdf** - Total: 440.0\n> \n> ### Non-Invoices (2 files):\n> 1. **GFAlpKoFg81H.pdf** - Stock Report (no invoice keywords)\n> 2. **dvkRkFVFhHga.pdf** - Order document (has 'order' and 'customer' but no 'total' or 'invoice')\n\n### Manager note\n> vs\n\n### Tool output \"result:call:1\" \"stdout\" (round 29, passage 8), lines 97-98\n> 📊 Summary CSV created: /app/invoices/summary.csv\n>    Total invoices: 6\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount\n\n### Manager note\n> not checked"
+  },
+  {
+    "id": "case-87",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n[knowledge.md, lines 144-157]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n> 138|  control = list(\n> 139|    adapt_delta = 0.93,\n> 140|    max_treedepth = 14,\n> 141|    adapt_gamma = 0.05,\n> 142|    adapt_kappa = 0.75,\n> 143|    adapt_t0 = 10,\n> 144|    adapt_init_buffer = 100,\n> 145|    adapt_term_buffer = 50,\n> 146|    adapt_window = 25\n> 147|  ),\n> 148|  init_r = 0.1,\n> 149|  save_warmup = FALSE,\n\n### Manager note\n> wrong priors+params"
+  },
+  {
+    "id": "case-88",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH"
+  },
+  {
+    "id": "case-89",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n[knowledge.md, lines 996-1000]\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 24), lines 6-9\n> 📄 Processing: 2lgKzDuI4E4g.jpg\n>   ⚠ Error OCR'ing image 2lgKzDuI4E4g.jpg: libxcb.so.1: cannot open shared object file: No such file or directory\n>   ⚠ No text extracted, treating as 'other'\n>   ➜ Moved to: /app/other/2lgKzDuI4E4g.jpg\n\n### Manager note\n> Cannot classify by content"
+  },
+  {
+    "id": "case-90",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-91",
+    "case": "rstan-W12",
+    "completed": true,
+    "reminder": "[knowledge.md, lines 99-103]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 76|  beta  ~ normal(0, 1);\n> 77|  alpha ~ normal(0, 1.5);\n> 78|  rho   ~ lognormal(0, 1);\n> 79|  sigma ~ normal(0, 0.5);\n> 80|  y ~ multi_normal_cholesky(mu, L_K);\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 99-103\n>   // Priors\n>   rho ~ inv_gamma(5, 5);\n>   alpha ~ std_normal();\n>   sigma ~ std_normal();\n>   beta ~ normal(0, 5);\n\n### Manager note\n> PRIORS MISMATCH\n\n[knowledge.md, lines 144-145]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 121-151\n> 136|  chains = 4, iter = 2000, warmup = 1000, thin = 2,\n> 137|  seed = 1,\n\n### Manager note\n> vs\n\n### Task request \"file_write\" \"content\" (round 10, passage 8), lines 139-143\n>     num_samples=1000,  # iter - warmup = 2500 - 1500 = 1000\n>     num_warmup=1500,\n>     num_thin=1,\n>     save_warmup=False,\n>     seed=seed,\n\n### Manager note\n> warmup/thin/seed wrong"
+  },
+  {
+    "id": "case-92",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-93",
+    "case": "financial-W40",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 4-4\n>   - Classify each document as either 'invoice' or 'other' based on document content.\n\n### Manager note\n> 11 JPGs not classified\n\n### task Original assignment, lines 10-10\n>     - Special case: If both \"Total\" and \"Amount Due\" are present with different values, use only the \"Total\" amount"
+  },
+  {
+    "id": "case-94",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": null
+  },
+  {
+    "id": "case-95",
+    "case": "rstan-W28",
+    "completed": true,
+    "reminder": "### Manager note\n> D=cols(X):\n\n[knowledge.md, lines 33-33]\n### Tool output \"result:call:1\" (round 1, passage 8), lines 8-103\n> 10|    int D = cols(X);\n\n### Manager note\n> ~200 not 3:\n\n### Tool output \"result:call:0\" \"stdout\" (round 27, passage 19), lines 9-19\n> --- rho_est.csv (first 10 lines) ---\n> 9.788427334297719051e-01\n> 1.009824931292274464e+00\n> 1.027658229904334419e+00\n> 1.058762283255313186e+00\n> 9.747553637641397373e-01\n> 9.914081516190140775e-01\n> 1.022554864726712642e+00\n> 1.020416323229097699e+00\n> 1.043519707771591420e+00\n> 1.071672461535451815e+00"
+  },
+  {
+    "id": "case-96",
+    "case": "rstan-W36",
+    "completed": true,
+    "reminder": "### task Original assignment, lines 23-25\n>    - '/app/rho_est.csv': posterior means of rho vector (3 numbers, one per row)\n>    - '/app/beta_est.csv': posterior means of beta vector (3 numbers, one per row)\n>    - Save only the numeric values for CSV files\n\n### Tool output \"result:call:0\" \"stdout\" (round 36, passage 29), lines 44-48\n> Posterior means:\n> alpha: 1.0879326036796786\n> sigma: 0.13418964225820706\n> rho:   0.581742 0.889517 1.504198\n> beta:  -0.041808 -0.822228 0.421033\n\n### Manager note\n> Verify files"
+  }
+]
