@@ -9,7 +9,7 @@ from experiment_runner.__main__ import load_config, write_new
 ROOT = Path(__file__).resolve().parents[2]
 TASKS = (
     'reshard-c4-data', 'merge-diff-arc-agi-task', 'largest-eigenval',
-    'query-optimize', 'nginx-request-logging', 'break-filter-js-from-html',
+    'query-optimize', 'nginx-request-logging', 'build-pov-ray',
     'kv-store-grpc', 'db-wal-recovery', 'fix-ocaml-gc', 'circuit-fibsqrt',
 )
 DATASET = '2fd12b88aafdd04a52c298e3940bcb189f9766d6'
