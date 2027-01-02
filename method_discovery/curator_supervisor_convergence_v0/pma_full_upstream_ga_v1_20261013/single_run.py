@@ -89,9 +89,10 @@ def prepare(args: argparse.Namespace) -> dict:
             (args.task != 'sqlite-with-gcov' or getattr(args, 'fake_only', False))):
         raise ValueError('evaluation bootstrap protocol requires real sqlite-with-gcov')
     if bootstrap == 'prepared_dependency_bundle_v1' and (
-            args.condition != 'B' or getattr(args, 'research_candidate', None) !=
-            'pma_predictive_read_context_v1' or getattr(args, 'fake_only', False)):
-        raise ValueError('prepared dependency bundle requires real predictive-read PMA B')
+            (args.condition, getattr(args, 'research_candidate', None)) not in {
+                ('A', 'U'), ('B', 'pma_predictive_read_context_v1')} or
+            getattr(args, 'fake_only', False)):
+        raise ValueError('prepared dependency bundle requires real GA-only A/U or predictive-read PMA B')
     if bootstrap == 'download_retry_v1':
         if (not isinstance(retry, dict) or set(retry) != {'max_attempts'} or
                 type(retry['max_attempts']) is not int or not 1 <= retry['max_attempts'] <= 10):

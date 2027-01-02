@@ -258,6 +258,27 @@ class FrontendTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'configuration/adapter/catalog changed'):
             execute(build_plan(self.config), self.output, 'run', backend)
 
+    def test_prepared_bundle_accepts_only_matched_real_ga_and_predictive_slots(self):
+        cache = {'bundle_path': str(self.root / 'bundle'), 'manifest_sha256': 'a' * 64}
+        self.config.update(method='ga-only', slots=[{'task': 'sqlite-with-gcov'}],
+                           evaluation_bootstrap_protocol='prepared_dependency_bundle_v1',
+                           evaluation_cache=cache, runtime_policy={
+                               'agent_timeout': 'uncapped', 'task_turns': 'uncapped'})
+        plan = build_plan(self.config)
+        backend = FakeBackend()
+        self.assertTrue(succeeded(execute(plan, self.output, 'prepare', backend), 1, 'prepare'))
+        args = backend.prepared[0]
+        self.assertEqual((args.condition, args.research_candidate), ('A', 'U'))
+        self.assertEqual(args.evaluation_cache, cache)
+        self.assertEqual(args.evaluation_bootstrap_protocol, 'prepared_dependency_bundle_v1')
+        self.assertFalse(backend.runs)
+        self.assertTrue(build_plan(dict(self.config, method='pma-predictive-read-context'))['slots'])
+        for method in ('pma', 'pma-gap', 'pos'):
+            with self.subTest(method=method), self.assertRaisesRegex(ValueError, 'real GA-only'):
+                build_plan(dict(self.config, method=method))
+        with self.assertRaisesRegex(ValueError, 'real GA-only'):
+            build_plan(dict(self.config, environment=dict(self.config['environment'], fake_only=True)))
+
     def test_download_retry_is_frozen_and_reaches_driver_without_cache(self):
         self.config.update(method='pma-gap', slots=[{'task': 'db-wal-recovery'}],
                            evaluation_bootstrap_protocol='download_retry_v1',

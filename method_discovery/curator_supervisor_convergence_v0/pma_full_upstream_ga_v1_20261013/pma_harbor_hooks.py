@@ -181,11 +181,11 @@ def verify_live_spec(spec: dict) -> None:
              spec.get('evaluation_protocol') != 'official_shared_v2'))):
         raise RuntimeError('evaluation bootstrap differs from authorized manifest')
     if bootstrap == 'prepared_dependency_bundle_v1' and (
-            spec.get('condition') != 'B' or spec.get('research_candidate') !=
-            'pma_predictive_read_context_v1' or
+            (spec.get('condition'), spec.get('research_candidate')) not in {
+                ('A', 'U'), ('B', 'pma_predictive_read_context_v1')} or
             spec.get('zero_model_fixture_only') is True or
             spec.get('evaluation_protocol') != 'official_shared_v2'):
-        raise RuntimeError('prepared dependency bundle requires real predictive-read PMA B')
+        raise RuntimeError('prepared dependency bundle requires real GA-only A/U or predictive-read PMA B')
     retry = frozen.get('config', {}).get('evaluation_download_retry')
     if (spec.get('evaluation_download_retry') != retry or
             (bootstrap == 'download_retry_v1') != (retry is not None) or

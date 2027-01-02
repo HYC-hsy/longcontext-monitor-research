@@ -77,6 +77,41 @@ class LiveWiringTests(unittest.TestCase):
                 with self.assertRaises(RuntimeError):
                     pma_harbor_hooks.verify_live_spec(spec)
 
+    def test_prepared_bundle_live_gate_keeps_identity_validation(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = {'bundle_path': str(root), 'manifest_sha256': 'a' * 64}
+            (root / 'manifest.json').write_text(json.dumps({
+                'schema': 'ga20-apt-uv-dependency-prototype-v1'}))
+            frozen, granted = root / 'frozen.json', root / 'granted.json'
+            manifest_hash = write_json(frozen, {'config': {
+                'evaluation_bootstrap_protocol': 'prepared_dependency_bundle_v1',
+                'evaluation_cache': cache}, 'assets': {'db-wal-recovery': {
+                    'repo_digest': 'image@sha256:x', 'image_id': 'sha256:y',
+                    'native_test_sh_sha256': 'z'}}})
+            auth_hash = write_json(granted, {})
+            spec = dict(schema='pma-ga-live-run-v1', mode='authorized_live',
+                manifest_path=str(frozen), manifest_sha256=manifest_hash,
+                authorization_path=str(granted), authorization_sha256=auth_hash,
+                condition='A', research_candidate='U', task_id='db-wal-recovery',
+                evaluation_protocol='official_shared_v2',
+                evaluation_bootstrap_protocol='prepared_dependency_bundle_v1',
+                evaluation_cache=cache)
+            # Sentinel stops before launch: allowed pairs must still go through
+            # the actual bundle identity checker; rejected pairs must not reach it.
+            with patch('experiment_runner.prepared_dependency_cache.verify_bundle',
+                       side_effect=RuntimeError('bundle checker reached')) as checked:
+                for change in ({}, {'condition': 'B', 'research_candidate': 'pma_predictive_read_context_v1'}):
+                    with self.assertRaisesRegex(RuntimeError, 'bundle checker reached'):
+                        pma_harbor_hooks.verify_live_spec({**spec, **change})
+                    self.assertEqual(checked.call_args.kwargs['task'], 'db-wal-recovery')
+                for change in ({'condition': 'B'}, {'research_candidate': 'V1'},
+                               {'zero_model_fixture_only': True},
+                               {'evaluation_protocol': 'synthetic_shared_v1'}):
+                    with self.assertRaisesRegex(RuntimeError, 'real GA-only'):
+                        pma_harbor_hooks.verify_live_spec({**spec, **change})
+                self.assertEqual(checked.call_count, 2)
+
     def test_b_requires_saved_pma_and_task_terminal(self):
         hooks = object.__new__(pma_harbor_hooks.PMATrialHooks)
         hooks.spec = {'condition': 'B', 'run_id': 'run', 'task_id': 'task'}

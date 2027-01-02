@@ -133,9 +133,9 @@ def build_plan(config):
         method = resolve(row.get('method', config.get('method')))
         if protocol := config.get('evaluation_bootstrap_protocol'):
             if protocol == 'prepared_dependency_bundle_v1' and (
-                    method.name != 'pma-predictive-read-context' or
+                    method.name not in {'ga-only', 'pma-predictive-read-context'} or
                     config.get('environment', {}).get('fake_only') is True):
-                raise ValueError('prepared dependency bundle requires a real predictive-read PMA slot')
+                raise ValueError('prepared dependency bundle requires a real GA-only or predictive-read PMA slot')
         from method_discovery.curator_supervisor_convergence_v0.pma_full_upstream_ga_v1_20261013.citation_gate_config import validate_gate,validate_strategy
         validate_gate(config.get('citation_review_gate'),method.research_candidate,method.condition)
         validate_strategy(config.get('citation_review_gate'),config.get('citation_review_strategy'))

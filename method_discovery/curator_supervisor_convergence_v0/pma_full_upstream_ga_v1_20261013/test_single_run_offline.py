@@ -77,6 +77,41 @@ class SingleRunOfflineTests(unittest.TestCase):
             self.assertEqual(json.loads((base / 'prepared/plan.json').read_text())[
                 'evaluation_cache'], cache)
 
+    def test_prepared_bundle_ga_only_reaches_manifest_api(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        from .single_run import prepare
+        with TemporaryDirectory() as directory:
+            base = Path(directory)
+            for name in ('task.py', 'pma.json'):
+                (base / name).write_text('fixture')
+            cache = {'bundle_path': str(base), 'manifest_sha256': 'a' * 64}
+            args = SimpleNamespace(output=str(base / 'prepared'), condition='A',
+                research_candidate='U', task='db-wal-recovery', occurrence=1,
+                fake_only=False, runtime_policy={'agent_timeout': 'uncapped',
+                    'task_turns': 'uncapped', 'verifier_timeout': 'official'},
+                task_complete_response=False, official_source_git=str(base),
+                task_profile_file=str(base / 'task.py'), pma_profile_file=str(base / 'pma.json'),
+                certification_dir=None, evaluation_bootstrap_protocol='prepared_dependency_bundle_v1',
+                evaluation_cache=cache)
+            with patch('method_discovery.curator_supervisor_convergence_v0.'
+                       'pma_full_upstream_ga_v1_20261013.prepare_six_task_manifest.prepare',
+                       return_value={'config': {'evaluation_cache': cache}}) as backend:
+                prepare(args)
+                submitted = backend.call_args.kwargs['plan']
+                self.assertEqual(submitted['condition'], 'A')
+                self.assertEqual(submitted['evaluation_cache'], cache)
+                self.assertEqual(submitted['evaluation_bootstrap_protocol'], 'prepared_dependency_bundle_v1')
+                for condition, candidate, fake in [
+                    ('B', 'U', False), ('A', 'pma_predictive_read_context_v1', False),
+                    ('A', 'U', True)]:
+                    blocked = SimpleNamespace(**{**vars(args), 'condition': condition,
+                        'research_candidate': candidate, 'fake_only': fake,
+                        'output': str(base / 'blocked')})
+                    with self.assertRaisesRegex(ValueError, 'real GA-only'):
+                        prepare(blocked)
+                self.assertEqual(backend.call_count, 1)
+
     def test_committed_fixture_binds_executed_source_and_bytes(self):
         from tempfile import TemporaryDirectory
         from unittest.mock import patch
