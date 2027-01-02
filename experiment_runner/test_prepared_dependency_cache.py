@@ -32,9 +32,12 @@ class PreparedDependencyCacheTests(unittest.TestCase):
         self.assertNotIn(old.encode(), script)
         self.assertIn(b'unsafe file: root/.local/bin/uvx', script)
         body = b'#!/bin/bash\nuvx pytest --ctrf /logs/verifier/ctrf.json tests\n'
-        effective = offline_effective_script(body, 'apt_curl_uvx', verifier_uv_cache=cache)
-        self.assertIn(('export UV_CACHE_DIR=' + cache + '\n').encode(), effective)
-        self.assertTrue(effective.endswith(body.split(b'\n', 1)[1]))
+        for coverage in ('apt_curl_uvx', 'uvx'):
+            effective = offline_effective_script(body, coverage, verifier_uv_cache=cache)
+            self.assertIn(('export UV_CACHE_DIR=' + cache + '\n').encode(), effective)
+            self.assertTrue(effective.endswith(body.split(b'\n', 1)[1]))
+        with self.assertRaises(ValueError):
+            offline_effective_script(body, 'pip', verifier_uv_cache=cache)
         with self.assertRaises(ValueError):
             offline_effective_script(body, 'apt_curl_uvx', verifier_uv_cache='/tmp/../root')
 
@@ -72,9 +75,12 @@ class PreparedDependencyCacheTests(unittest.TestCase):
             content.write_bytes(b'synthetic dependency file')
             deb = root / 'curl.deb'
             deb.write_bytes(b'synthetic pinned package')
+            uv_files = root / 'uv-cache'
+            uv_files.mkdir()
             with tarfile.open(payload, 'w') as archive:
                 archive.add(content, 'root/.local/bin/uv', recursive=False)
                 archive.add(deb, 'var/cache/evaluation-debs/curl_1_amd64.deb', recursive=False)
+                archive.add(uv_files, 'root/.cache/uv', recursive=False)
             manifest = {
                 'schema': 'ga20-apt-uv-dependency-prototype-v1',
                 'status': 'clean_container_offline_ready',
@@ -118,6 +124,17 @@ class PreparedDependencyCacheTests(unittest.TestCase):
             self.assertIn("-f='${Version}'", verification)
             self.assertFalse(any('apt-get' in cmd or 'curl ' in cmd for cmd in commands))
             self.assertEqual(receipts[-1]['stage'], 'cache_stage_cleanup')
+
+            isolated = '/tmp/ga-verifier-uv-' + 'c' * 32 + '/cache'
+            commands.clear()
+            receipts.clear()
+            uvx = dict(manifest, schema='ga20-uvx-dependency-prototype-v1')
+            asyncio.run(restore(execute, upload, cache, uvx, receipts.append,
+                                verifier_uv_cache=isolated))
+            self.assertIn('cache_isolated_directory', [r['stage'] for r in receipts])
+            self.assertTrue(any('--transform=' in cmd and isolated in cmd for cmd in commands))
+            self.assertFalse(any('dpkg -i' in cmd for cmd in commands))
+            self.assertTrue(any('UV_CACHE_DIR=' + isolated in cmd for cmd in commands))
 
 
 if __name__ == '__main__':

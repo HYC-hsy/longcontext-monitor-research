@@ -53,7 +53,7 @@ def offline_effective_script(effective: bytes, coverage: str, *, verifier_uv_cac
         raise ValueError('prepared evaluator script must use LF')
     cache_env = b''
     if verifier_uv_cache is not None:
-        if coverage != 'apt_curl_uvx' or not re.fullmatch(
+        if coverage not in {'apt_curl_uvx', 'uvx'} or not re.fullmatch(
                 r'/tmp/ga-verifier-uv-[a-f0-9]{32}/cache', verifier_uv_cache):
             raise ValueError('invalid isolated verifier cache binding')
         cache_env = ('export UV_CACHE_DIR=' + verifier_uv_cache + '\n').encode('ascii')
@@ -186,7 +186,7 @@ async def restore(exec_command, upload_file, cache, manifest, record, *, verifie
     files = manifest['files']
     transform = ''
     if verifier_uv_cache is not None:
-        if manifest['schema'] != SCHEMAS['apt_curl_uvx']:
+        if manifest['schema'] not in {SCHEMAS['apt_curl_uvx'], SCHEMAS['uvx']}:
             raise ValueError('isolated cache unsupported for this bundle schema')
         files = _relocated_uv_files(files, verifier_uv_cache)
         # Relocate members and absolute cache-local link targets; keep paths

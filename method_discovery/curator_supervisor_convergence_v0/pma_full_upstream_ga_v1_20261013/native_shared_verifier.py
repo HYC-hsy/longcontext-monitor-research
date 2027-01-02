@@ -129,7 +129,7 @@ class NativeSharedVerifier(Verifier):
                          effective_script(original, task=spec['task_id']))
             verifier_uv_cache = None
             if protocol == PREPARED_PROTOCOL and download.coverage != 'uncovered_original_once':
-                if download.coverage == 'apt_curl_uvx':
+                if download.coverage in {'apt_curl_uvx', 'uvx'}:
                     verifier_uv_cache = new_verifier_uv_cache()
                 effective = offline_effective_script(effective, download.coverage,
                                                      verifier_uv_cache=verifier_uv_cache)
